@@ -69,6 +69,10 @@ sim_pvc <- function(n = 400, seed = 1) {
 }
 
 fit_pvc <- function(formula, sigma.formula = ~1, d) {
+  # n.cyc above gamlss's default 20: y ~ pvc(x, by = z), ~ pvc(x) needs 42 cycles,
+  # and an unconverged fit can't be rebuilt or sanitized. Fits that converge
+  # sooner stop at the same point either way.
   suppressWarnings(gamlss::gamlss(formula, sigma.formula = sigma.formula, data = d,
-                                  family = "GA", trace = FALSE))
+                                  family = "GA", trace = FALSE,
+                                  control = gamlss::gamlss.control(n.cyc = 100, trace = FALSE)))
 }

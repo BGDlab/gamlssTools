@@ -16,6 +16,7 @@ centile_coverage(
   ref_data = NULL,
   min_ref = 5,
   test = "ks",
+  datafree = TRUE,
   ...
 )
 
@@ -25,7 +26,8 @@ cent_cdf(gamlssModel, df, plot = TRUE, group = NULL, interval_var = NULL, ...)
 \item{gamlssModel}{gamlss model object. Optional if \code{centiles} are supplied.}
 
 \item{data}{dataframe to assess. Optional if \code{centiles} are supplied as a vector and
-neither \code{group} nor \code{interval_var} is used.}
+neither \code{group} nor \code{interval_var} is used. Assumes \code{data} used to train the model (see
+\code{datafree} param below)}
 
 \item{plot}{whether to plot results (\code{TRUE}, default) or output as a tibble (\code{FALSE})}
 
@@ -62,7 +64,11 @@ maximum distance between the empirical and theoretical CDFs) and \code{ks_p} col
 more heavily. Adds \code{ad_A2} (the A² statistic) and \code{ad_p} columns.
 \item \code{"both"}: both tests.
 \item \code{NULL}: no test.
-}
+}}
+
+\item{datafree}{logical, passed to \code{\link[=score_centiles]{score_centiles()}}: \code{TRUE} (default) rebuilds the model from
+its stored coefficients whenever possible; \code{FALSE} always scores with \code{\link[gamlss:predict.gamlss]{gamlss::predictAll()}} on
+\code{data}. Only applies when scoring from \code{gamlssModel}.
 
 See Details.}
 }

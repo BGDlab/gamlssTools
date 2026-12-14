@@ -20,6 +20,7 @@ plot_centile_cis(
   boot_list = NULL,
   average_over = FALSE,
   ci_type = "simultaneous",
+  datafree = TRUE,
   ...
 )
 }
@@ -58,10 +59,16 @@ stratification within multiple groups e.g. \code{group_var=c(sex, study)}}
 
 \item{special_term}{optional, passed to gamlssTools::sim_data()}
 
-\item{boot_list}{(optional) output of gamlssTools::bootstrap_gamlss()}
+\item{boot_list}{(optional) output of gamlssTools::bootstrap_gamlss(). Bootstrap models that did not converge
+are skipped, with a warning giving how many; it is an error if none converged. Dropping them can
+bias the interval slightly, since the resamples that fail to converge tend to be unusual ones.}
 
 \item{average_over}{logical indicating whether to average predicted centiles across each level of \code{color_var}.
 Defaults to \code{FALSE}, which will plot a different colored centile fan for each level of \code{color_var}.}
+
+\item{datafree}{logical. \code{TRUE} (default) rebuilds \code{gamlssModel} and the bootstrap models from their stored
+coefficients. \code{FALSE} predicts the centile line with \code{\link[gamlss:predict.gamlss]{gamlss::predictAll()}} on \code{df} and each bootstrap model
+on its own bootstrap sample.}
 }
 \value{
 ggplot object

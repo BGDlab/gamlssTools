@@ -14,11 +14,14 @@ gamlss_ci(
   ci_type = c("pointwise", "simultaneous"),
   df = NULL,
   sim_data_list = NULL,
-  average_over = FALSE
+  average_over = FALSE,
+  datafree = TRUE
 )
 }
 \arguments{
-\item{boot_list}{output of gamlssTools::bootstrap_gamlss()}
+\item{boot_list}{output of gamlssTools::bootstrap_gamlss(). Bootstrap models that did not converge
+are skipped, with a warning giving how many; it is an error if none converged. Dropping them can
+bias the interval slightly, since the resamples that fail to converge tend to be unusual ones.}
 
 \item{x_var}{numeric variable to plot confidence intervals across}
 
@@ -41,6 +44,14 @@ as described in Gao et al (doi: 10.3390/sym13071212).}
 
 \item{average_over}{logical indicating whether to average predicted centiles across each level of \code{factor_var}.
 Defaults to \code{FALSE}, which will plot a different colored centile fan for each level of \code{factor_var}.}
+
+\item{datafree}{logical. \code{TRUE} (default) rebuilds each bootstrap model from its stored
+coefficients. \code{FALSE} predicts each with \code{\link[gamlss:predict.gamlss]{gamlss::predictAll()}} on that model's own bootstrap
+sample (which \code{\link[=bootstrap_gamlss]{bootstrap_gamlss()}} stores in the model's call), the field-standard path. \code{FALSE}
+is refused for models with a numeric-\code{by} \code{pvc()} term.
+Out-of-range warnings (\code{\link[=check_range]{check_range()}} with \code{FALSE}, the per-term \code{pb()}/\code{pvc()} warnings with \code{TRUE})
+are skipped for the bootstrap models, with a single warning instead: a resample often misses the
+original data's extreme values, so its predictions extrapolate slightly.}
 }
 \value{
 list of dataframes, with one dataframe for each level of \code{factor_var}

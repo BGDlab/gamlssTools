@@ -82,3 +82,69 @@ test_that("drop.term on a pvc() by variable removes that term", {
 })
 
 # sanitize_gamlss() on pvc() models is tested in test-sanitize.R
+# routing a pvc() model when fit_data is supplied is tested in test-datafree-arg.R
+
+# ---- review regressions ------------------------------------------------------
+
+test_that("a newdata missing a pvc() covariate is an error, not a 0-length prediction", {
+  d <- sim_pvc()
+  m <- fit_pvc(y ~ pvc(x, by = z), ~ pvc(x), d)
+  clean <- sanitize_gamlss(m, fit_data = d)
+  for (mod in list(m, clean)) {
+    fd <- if (identical(mod, m)) d                     # unsanitized needs the by-mean
+    # the by variable, then the smoothing covariate
+    expect_error(.predict_params_gamlss(mod, data.frame(x = 1:3), data = fd),
+                 "missing column\\(s\\) needed to predict mu: z")
+    expect_error(.predict_params_gamlss(mod, data.frame(z = 1:3), data = fd),
+                 "missing column\\(s\\) needed to predict mu: x")
+  }
+  # downstream: no all-NA fan any more
+  expect_error(suppressMessages(capture.output(
+    centile_fan_values(clean, list(all = data.frame(x = 1:5)), "x"))),
+    "missing column")
+})
+
+test_that("fit_data that isn't the fitting data is an error; reordered rows are fine", {
+  d <- sim_pvc()
+  m <- fit_pvc(y ~ pvc(x, by = z), d = d)
+  nd <- data.frame(x = c(2, 5, 8), z = c(2, 5, 8))
+  right <- .predict_params_gamlss(m, nd, data = d)$mu
+
+  # a different cohort, and the right rows with a shifted by variable
+  expect_error(.predict_params_gamlss(m, nd, data = d[d$z > 6, ]), "fitted on 400")
+  bad <- d; bad$z[1:10] <- bad$z[1:10] + 1
+  expect_error(.predict_params_gamlss(m, nd, data = bad), "is not the `z`")
+  expect_error(sanitize_gamlss(m, fit_data = bad), "is not the `z`")
+
+  # the same rows in another order: no warning, same answer
+  shuf <- d[sample(nrow(d)), ]
+  expect_no_warning(p <- .predict_params_gamlss(m, nd, data = shuf)$mu)
+  expect_equal(p, right, tolerance = 1e-12)
+})
+
+test_that("GAIC pvc(x, by = z) matches predictAll() on mu when z = training mean exactly", {
+  # with z at its training mean the combined mean predictAll() re-centres on is
+  # unchanged, and with x inside the training range so is the basis, so the two
+  # paths must agree (the pvc() term is 0 in both)
+  d <- sim_pvc()
+  m <- suppressWarnings(gamlss::gamlss(y ~ z + pvc(x, by = z, method = "GAIC"),
+                                       data = d, family = GA, trace = FALSE))
+  expect_true(.datafree_eligible_gamlss(m))
+  zbar <- mean(d$z)
+  nd <- data.frame(x = seq(min(d$x) + 0.05, max(d$x) - 0.05, length.out = 40),
+                   z = zbar)
+
+  free <- .predict_params_gamlss(m, nd)$mu
+  gold <- gamlss::predictAll(m, newdata = nd, data = d, type = "response")$mu
+  expect_equal(free, gold, tolerance = 1e-10)
+
+  # at z = zbar, only parametric part of term remains (because smooth is centered)
+  cf <- coef(m, "mu")
+  expect_equal(.lp_nodata_gamlss(m, "mu", nd),
+               rep(cf[["(Intercept)"]] + cf[["z"]] * zbar, nrow(nd)),
+               tolerance = 1e-12)
+  # but its still nonlinear when z =/= zbar (test it's not linear at z = zbar + 3)
+  off <- .lp_nodata_gamlss(m, "mu", transform(nd, z = zbar + 3)) -
+         (cf[["(Intercept)"]] + cf[["z"]] * (zbar + 3))
+  expect_gt(max(abs(off)), 1e-3)
+})

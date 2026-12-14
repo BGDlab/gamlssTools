@@ -10,7 +10,8 @@ sigma_values(
   sim_grid_list,
   x_var,
   fit_data = NULL,
-  average_over = FALSE
+  average_over = FALSE,
+  datafree = TRUE
 )
 
 sigma_predict(
@@ -33,6 +34,10 @@ sigma_predict(
 \item{average_over}{logical indicating whether to return sigma averaged across multiple
 levels of a factor, with each level represented as a dataframe in \code{sim_grid_list}.
 Defaults to \code{FALSE}.}
+
+\item{datafree}{logical. \code{TRUE} (default) rebuilds the model's parameters from its stored
+coefficients whenever possible, using \code{fit_data} for prediction only when it can't or when
+set to \code{FALSE} (see details)}
 }
 \value{
 list of dataframes containing predicted sigma across range of predictors
@@ -44,12 +49,12 @@ Calculates predicted sigma values across simulated data
 This function takes a list of dataframes simulated with \code{\link[=sim_grid]{sim_grid()}} and calculates
 the value of sigma (after link function is applied) as a way to visualize variability.
 
-For \link[gamlss]{gamlss} fits, by default (\code{fit_data = NULL}) sigma is predicted WITHOUT
-the original data by reconstructing the model's parameters from its stored coefficients,
-\code{pb()}/\code{pvc()} smooths and \code{random()} effects. Supplying \code{fit_data} forces prediction via
-\code{\link[gamlss:predict.gamlss]{gamlss::predictAll()}}, and is required for a model with a non-reconstructable
-smoother (\code{cs()}, \code{ps()}, \code{ga()}, \code{s()}). \link[gamlss2]{gamlss2} fits use gamlss2's own
-\code{predict()}.
+For \link[gamlss]{gamlss} fits, by default (\code{datafree = TRUE}) sigma is predicted WITHOUT
+the original data by reconstructing the model's parameters whenever possible. Set
+\code{datafree = FALSE} to predict with \code{\link[gamlss:predict.gamlss]{gamlss::predictAll()}} on \code{fit_data} instead (refused for
+models with a numeric-\code{by} \code{pvc()} term).
+\code{fit_data} is required for a model with a non-reconstructable smoother (\code{cs()}, \code{ps()}, \code{ga()}, \code{s()}). \link[gamlss2]{gamlss2} fits use
+gamlss2's own \code{predict()}.
 
 \code{sigma_predict()} is a deprecated alias for \code{sigma_values()}, retained for backwards
 compatibility. Its \code{sim_data_list} and \code{df} arguments map onto \code{sim_grid_list} and

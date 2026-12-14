@@ -259,9 +259,14 @@ plot_centile_deriv <- function(gamlssModel, df, x_var,
 #' or that one level will be dropped from in each bootstraped sample (when `type=LOSO`). Can also be a list, allowing
 #' stratification within multiple groups e.g. `group_var=c(sex, study)`
 #' @param special_term optional, passed to gamlssTools::sim_data()
-#' @param boot_list (optional) output of gamlssTools::bootstrap_gamlss()
+#' @param boot_list (optional) output of gamlssTools::bootstrap_gamlss(). Bootstrap models that did not converge
+#' are skipped, with a warning giving how many; it is an error if none converged. Dropping them can
+#' bias the interval slightly, since the resamples that fail to converge tend to be unusual ones.
 #' @param average_over logical indicating whether to average predicted centiles across each level of `color_var`.
 #' Defaults to `FALSE`, which will plot a different colored centile fan for each level of `color_var`.
+#' @param datafree logical. `TRUE` (default) rebuilds `gamlssModel` and the bootstrap models from their stored
+#' coefficients. `FALSE` predicts the centile line with [gamlss::predictAll()] on `df` and each bootstrap model
+#' on its own bootstrap sample.
 #' 
 #' @returns ggplot object
 #'
@@ -283,6 +288,7 @@ plot_centile_cis <- function(gamlssModel, df, x_var,
                              boot_list = NULL,
                              average_over = FALSE,
                              ci_type = "simultaneous",
+                             datafree = TRUE,
                              ...){
   ci_type <- match.arg(ci_type)
   opt_args_list <- list(...)
@@ -308,7 +314,8 @@ plot_centile_cis <- function(gamlssModel, df, x_var,
                          interval, 
                          ci_type = ci_type,
                          sim_data_list = sim_data_list,
-                         average_over = average_over)
+                         average_over = average_over,
+                         datafree = datafree)
     names(ci_list) <- sub("fanCentiles_", "", names(ci_list)) #drop prefix
     ci_df <- bind_rows(ci_list, .id = color_var)
   
@@ -322,6 +329,7 @@ plot_centile_cis <- function(gamlssModel, df, x_var,
                            label_centiles = "none",
                            remove_point_effect = NULL,
                            color_manual = NULL,
+                           datafree = datafree,
                            ...)
   
   plot_full <- plot +
@@ -585,7 +593,9 @@ compare_centile_fans <- function(gamlssModel1, gamlssModel2, df, x_var,
 #' for visualization
 #' @param zero_effect list of numeric term(s) whose effects will be zeroed (set to 0) from points for visualization 
 #' (via `remove_effects()`).
-#' @param datafree logical controlling how the centile lines and residualized points are predicted (see details above)
+#' @param datafree logical controlling how the centile lines and residualized points are predicted. `TRUE`
+#' (default) rebuilds the model from its stored coefficients, falling back to `df` as the fitting data only
+#' when it can't be rebuilt. `FALSE` predicts with [gamlss::predictAll()] on `df`.
 #' @param sim_grid_list (optional) output of [sim_grid()]
 #' @param get_derivs plot 1st derivative of centile lines instead of the centile lines themselves
 #' @param x_axis optional pre-formatted options for x-axis tick marks, labels, etc. Defaults to 'custom',
@@ -699,15 +709,13 @@ make_centile_fan <- function(gamlssModel, df, x_var,
   #check that var names are input correctly
   stopifnot(is.character(x_var))
 
-  # prediction data for the centile lines / point residualization: data-free by
-  # default (datafree = TRUE), otherwise use `df` as the reference data so the
-  # predictions go through the exact predictAll path. If not eligible, switch with
-  # warning
+  # check datafree prediction
   if (isTRUE(datafree)) {
     if (.datafree_eligible_gamlss(gamlssModel)){
       pred_ref <- NULL
     } else{
-      warning("Re-fitting on original data required, setting datafree=FALSE")
+      warning("Model can't be predicted from its coefficients alone; using `df` ",
+              "as the fitting data")
       pred_ref <- df
     }
   } else {
@@ -733,7 +741,8 @@ make_centile_fan <- function(gamlssModel, df, x_var,
                                x_var = x_var,
                                centiles = desiredCentiles_reord,
                                fit_data = pred_ref,
-                               average_over = average_over)
+                               average_over = average_over,
+                               datafree = datafree)
   
   names(centile_dfs) <- sub("fanCentiles_", "", names(centile_dfs)) #drop prefix
   
@@ -787,7 +796,8 @@ make_centile_fan <- function(gamlssModel, df, x_var,
   #remove effects from points if necessary
   if (show_points == TRUE && (!is.null(remove_point_effect) | !is.null(zero_effect))) {
     print(paste("Residualizing", remove_point_effect, "from data points"))
-    point_df <- remove_effects(gamlssModel, data=df, fit_data=pred_ref, rm_terms=remove_point_effect, zero_terms = zero_effect)
+    point_df <- remove_effects(gamlssModel, data=df, fit_data=pred_ref, rm_terms=remove_point_effect,
+                               zero_terms = zero_effect, datafree = datafree)
     print("success")
   } else {
     point_df <- df

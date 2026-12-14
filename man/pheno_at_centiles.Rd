@@ -13,6 +13,7 @@ pheno_at_centiles(
   average_over = FALSE,
   sim_grid_list = NULL,
   remove_cent_effect = NULL,
+  datafree = TRUE,
   ...
 )
 }
@@ -37,6 +38,12 @@ Defaults to \code{FALSE}, which will return a centile value for each level of \c
 many models fit on the same dataframe}
 
 \item{remove_cent_effect}{logical indicating whether to correct for the effect of a variable (such as study). Defaults to \code{FALSE}.}
+
+\item{datafree}{logical. \code{TRUE} (default) rebuilds the model's parameters from its stored
+coefficients whenever possible, using \code{data} for prediction only when it can't.
+\code{FALSE} always predicts with \code{\link[gamlss:predict.gamlss]{gamlss::predictAll()}} on \code{data} (refused for models with a
+\code{pvc(x, by = z)} term with numeric \code{z}, which \code{predictAll()} mis-centres, and for sanitized models).
+Has no effect on gamlss2 fits.}
 
 \item{...}{additional arguments (also accepts the deprecated names \code{df}, \code{range_var},
 \code{desiredCentiles}, \code{sim_data_list})}

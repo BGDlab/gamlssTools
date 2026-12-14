@@ -124,6 +124,7 @@ sanitize_gamlss <- function(gamlssModel,
                             fit_data         = NULL) {
 
   stopifnot(inherits(gamlssModel, "gamlss"))
+  stopifnot(isTRUE(gamlssModel$converged))
   datadep <- .datadep_labels(gamlssModel)
   if (length(datadep))
     stop("this model contains parametric term(s) whose columns are computed ",

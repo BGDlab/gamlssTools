@@ -11,7 +11,8 @@ centile_fan_values(
   x_var,
   centiles = c(0.01, 0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 0.95, 0.99),
   fit_data = NULL,
-  average_over = FALSE
+  average_over = FALSE,
+  datafree = TRUE
 )
 
 centile_predict(
@@ -39,6 +40,9 @@ which returns the 1st percentile, 5th percentile, 10th percentile, etc.}
 \item{average_over}{logical indicating whether to return percentiles and
 peaks averaged across multiple levels of a factor, with each level represented as
 a dataframe in \code{sim_grid_list}. Defaults to \code{FALSE}}
+
+\item{datafree}{logical. \code{TRUE} (default) rebuilds the model's parameters from its stored
+coefficients whenever possible. \code{FALSE} predicts with \code{\link[gamlss:predict.gamlss]{gamlss::predictAll()}} on \code{fit_data}.}
 }
 \value{
 list of dataframes containing predicted centiles across range of predictors
@@ -53,12 +57,13 @@ predicted values for each level of a factor variable or choose to average across
 values. Can also calculate and return the peak median (0.5) value of y across predictor
 \code{x_var}.
 
-For \link[gamlss]{gamlss} fits, by default (\code{fit_data = NULL}) centiles are predicted
-WITHOUT the original data by reconstructing the model's parameters from its stored
-coefficients, \code{pb()}/\code{pvc()} smooths and \code{random()} effects. Supplying \code{fit_data} forces
-prediction via \code{\link[gamlss:predict.gamlss]{gamlss::predictAll()}} using the original data and is required
-if the model contains a smoother that cannot be rebuilt data-free (\code{cs()}, \code{ps()}, \code{ga()},
-\code{s()}). For \link[gamlss2]{gamlss2} fits, prediction uses gamlss2's own \code{predict()}
+For \link[gamlss]{gamlss} fits, by default centiles are predicted WITHOUT the original
+data by reconstructing the model's parameters for any models that are eligible. Set
+\code{datafree = FALSE} to predict with \code{\link[gamlss:predict.gamlss]{gamlss::predictAll()}} on \code{fit_data} instead.
+\code{fit_data} is required if the model contains a smoother that cannot be rebuilt
+(\code{cs()}, \code{ps()}, \code{ga()}, \code{s()}), which is then predicted via \code{\link[gamlss:predict.gamlss]{gamlss::predictAll()}}, or a
+\code{pvc(x, by = z)} with a numeric \code{z} whose training mean is not stored in the model.
+For \link[gamlss2]{gamlss2} fits, prediction uses gamlss2's own \code{predict()}
 so no \code{fit_data} is necessary.
 
 \code{centile_predict()} is a deprecated alias for \code{centile_fan_values()}, kept for

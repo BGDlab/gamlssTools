@@ -12,7 +12,8 @@ score_centiles(
   standardize = FALSE,
   batch_term = NULL,
   ref_data = NULL,
-  min_ref = 5
+  min_ref = 5,
+  datafree = TRUE
 )
 
 pred_og_centile(gamlssModel, og.data, get.std.scores = FALSE, new.data = NULL)
@@ -22,8 +23,8 @@ pred_og_centile(gamlssModel, og.data, get.std.scores = FALSE, new.data = NULL)
 
 \item{data}{dataframe of observations to score}
 
-\item{fit_data}{(optional) original fitting data. Supplying it forces prediction via
-\code{\link[gamlss:predict.gamlss]{gamlss::predictAll()}} with those data and range-checks \code{data} against them.}
+\item{fit_data}{(optional) original fitting data. Range-checks \code{data} against it, and is
+used for prediction only when the model can't be rebuilt from its coefficients (see details).}
 
 \item{standardize}{logical indicating whether to also calculate and return standardized (pseudo z-)scores}
 
@@ -35,6 +36,10 @@ in \code{data} (e.g. \code{~ dx == "CN"}), or the equivalent character string. R
 
 \item{min_ref}{(optional) specifies the minimum number of datapoints necessary to deliver trustworthy
 batch estimates, otherwise returns \code{NA}. Defaults to 5, though 75 was found to be optimal in testing.}
+
+\item{datafree}{logical. \code{TRUE} (default) rebuilds the model's parameters from its stored
+coefficients whenever possible, using \code{fit_data} for prediction only when it can't or when set
+to \code{FALSE} (see details).}
 }
 \value{
 either vector listing centiles for every datapoint OR dataframe with centiles and z-scores
@@ -50,12 +55,15 @@ calculated using \code{\link[gamlss2charts:predict_score]{gamlss2charts::predict
 calculated by running \code{qnorm()} on centiles - may be more or less appropriately called
 "z scores" depending on distribution family of the model.
 
-For \link[gamlss]{gamlss} fits, by default (\code{fit_data=NULL}) centiles are computed by reconstructing
-parameters from stored coefficients, \code{pb()}/\code{pvc()} smooths and \code{random()} effects.
-Supplying \code{fit_data} (original fitting data) forces the exact \code{\link[gamlss:predict.gamlss]{gamlss::predictAll()}} path
-(and additionally checks that \code{data} falls within its covariate range);
-\code{fit_data} is necessary when the model contains a non-reconstructable smoother
-(\code{cs()}, \code{ps()}, \code{ga()}, \code{s()}). \link[gamlss2]{gamlss2} fits use gamlss2's own \code{predict()}.
+By default, for all eligible \link[gamlss]{gamlss} fits, centiles are computed by
+reconstructing parameters from stored coefficients. Set \code{datafree = FALSE} to predict
+with \code{\link[gamlss:predict.gamlss]{gamlss::predictAll()}} on \code{fit_data} instead (refused for models with a numeric-
+\code{by} \code{pvc()} term). Supplying \code{fit_data} (original fitting data) additionally checks
+that \code{data} falls within its covariate range. \code{fit_data} is necessary when the model
+contains a non-reconstructable smoother (\code{cs()}, \code{ps()}, \code{ga()}, \code{s()}), which is
+then predicted via \code{\link[gamlss:predict.gamlss]{gamlss::predictAll()}}, or a \code{pvc(x, by = z)} with a numeric \code{z}
+whose training mean is not stored in the model. \link[gamlss2]{gamlss2} fits use
+gamlss2's own \code{predict()}.
 
 Original idea based on Jenna's function \href{https://github.com/jmschabdach/mpr_analysis/blob/70466ccc5f8f91949b22745c227017bf47ab825c/r/lib_mpr_analysis.r#L67}{calculatePhenotypeCentile()}
 and \code{\link[gamlss:z.scores]{gamlss::z.scores()}}.

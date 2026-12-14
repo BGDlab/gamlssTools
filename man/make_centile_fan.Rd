@@ -58,7 +58,9 @@ for visualization}
 \item{zero_effect}{list of numeric term(s) whose effects will be zeroed (set to 0) from points for visualization
 (via \code{remove_effects()}).}
 
-\item{datafree}{logical controlling how the centile lines and residualized points are predicted (see details above)}
+\item{datafree}{logical controlling how the centile lines and residualized points are predicted. \code{TRUE}
+(default) rebuilds the model from its stored coefficients, falling back to \code{df} as the fitting data only
+when it can't be rebuilt. \code{FALSE} predicts with \code{\link[gamlss:predict.gamlss]{gamlss::predictAll()}} on \code{df}.}
 
 \item{sim_grid_list}{(optional) output of \code{\link[=sim_grid]{sim_grid()}}}
 

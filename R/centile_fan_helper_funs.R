@@ -201,21 +201,25 @@ sim_data <- function(df, x_var, factor_var=NULL, gamlssModel=NULL, special_term=
 #' back-transformed mean difference (the standard approximation).
 #'
 #' By default (`fit_data = NULL`) mu is reconstructed WITHOUT the original fitting data whenever
-#' possible (from the model's stored coefficients, `pb()`/`pvc()` smooths and `random()` effects). Supplying
-#' `fit_data` forces prediction via [gamlss::predictAll()] with those data, and is required when the
-#' model contains a non-reconstructable smoother (`cs()`, `ps()`, `ga()`, `s()`). `fit_data` is also
-#' the reference distribution used to compute the mean/mode each `rm_terms` value is held at.
+#' possible, even when `fit_data` is supplied. `fit_data` is required when the model contains a 
+#' non-reconstructable smoother (`cs()`, `ps()`, `ga()`, `s()`). You can also set `datafree = FALSE`, 
+#' to force prediction via [gamlss::predictAll()]. `fit_data` is also the reference distribution used 
+#' to compute the mean/mode each `rm_terms` value is held at.
 #'
 #' @param gamlssModel gamlss (or gamlss2) model object
 #' @param data dataframe to residualize (must contain the model's response and any `rm_terms`/`zero_terms` columns)
 #' @param fit_data (optional) original dataframe on which the model was fit
 #' @param rm_terms (optional) list of term(s) whose effects will be residualized (set to mean/mode)
 #' @param zero_terms (optional) list of NUMERIC term(s) whose effects will be removed completely (set to zero)
+#' @param datafree logical. `TRUE` (default) rebuilds the model's parameters from its stored
+#' coefficients whenever possible, using `fit_data` only when necessary. `FALSE` predicts with 
+#' [gamlss::predictAll()] on `fit_data`.
 #'
 #' @returns dataframe with the outcome var of the gamlssModel residualized
 #'
 #' @export
-remove_effects <- function(gamlssModel, data, fit_data=NULL, rm_terms=NULL, zero_terms=NULL){
+remove_effects <- function(gamlssModel, data, fit_data=NULL, rm_terms=NULL, zero_terms=NULL,
+                           datafree = TRUE){
   if (length(rm_terms) == 0 && length(zero_terms) == 0) {
     warning("no `rm_terms` or `zero_terms` supplied; returning `data` unchanged.")
     return(data)
@@ -224,7 +228,8 @@ remove_effects <- function(gamlssModel, data, fit_data=NULL, rm_terms=NULL, zero
 }
 
 #' @export
-remove_effects.gamlss <- function(gamlssModel, data, fit_data=NULL, rm_terms=NULL, zero_terms=NULL){
+remove_effects.gamlss <- function(gamlssModel, data, fit_data=NULL, rm_terms=NULL, zero_terms=NULL,
+                                  datafree = TRUE){
   # `stat_data` is the reference distribution used to decide what value each term
   # is held at (mean/mode)
   stat_data <- if (!is.null(fit_data)) fit_data else data
@@ -244,7 +249,8 @@ remove_effects.gamlss <- function(gamlssModel, data, fit_data=NULL, rm_terms=NUL
   #run predict on data (data-free unless fit_data supplied)
   pred_true <- .predict_params_gamlss(gamlssModel,
                        newdata = data,
-                       data = fit_data)$mu
+                       data = fit_data,
+                       datafree = datafree)$mu
 
   #run predict on data with rm_terms held at mean/mode (and zero_terms set to 0)
   print("simulating residualized data")
@@ -272,7 +278,8 @@ remove_effects.gamlss <- function(gamlssModel, data, fit_data=NULL, rm_terms=NUL
   #predict on new_df (data-free unless fit_data supplied)
   pred_resid <- .predict_params_gamlss(gamlssModel,
                     newdata=new_df,
-                    data=fit_data)$mu
+                    data=fit_data,
+                    datafree = datafree)$mu
 
   #take difference and subtract from pheno
   data[[pheno]] <- data[[pheno]] - (pred_true - pred_resid)
@@ -280,7 +287,9 @@ remove_effects.gamlss <- function(gamlssModel, data, fit_data=NULL, rm_terms=NUL
 }
 
 #' @export
-remove_effects.gamlss2 <- function(gamlssModel, data, fit_data=NULL, rm_terms=NULL, zero_terms=NULL){
+remove_effects.gamlss2 <- function(gamlssModel, data, fit_data=NULL, rm_terms=NULL, zero_terms=NULL,
+                                   datafree = TRUE){
+  # `datafree` doesn't apply: gamlss2 always predicts with its own predict()
   # reference distribution for the hold-at (mean/mode) values; prediction passes
   # `fit_data` straight through (gamlss2 predicts natively, so NULL is fine).
   stat_data <- if (!is.null(fit_data)) fit_data else data

@@ -77,10 +77,12 @@ test_that("compare_scores() accepts data.table and tibble frames", {
   # found"; a tibble never drops to a vector.
   f <- datafree_fixture(); d <- f$d; m <- f$m
   clean <- sanitize_gamlss(m)
-  ref <- suppressMessages(compare_scores(m, clean, data = d, fit_data1 = d))
+  ref <- suppressMessages(compare_scores(m, clean, data = d, fit_data1 = d,
+                                         datafree1 = FALSE))
 
   for (frame in list(data.table::as.data.table(d), tibble::as_tibble(d))) {
-    res <- suppressMessages(compare_scores(m, clean, data = frame, fit_data1 = d))
+    res <- suppressMessages(compare_scores(m, clean, data = frame, fit_data1 = d,
+                                           datafree1 = FALSE))
     expect_equal(res$z_diffs, ref$z_diffs)
   }
 })

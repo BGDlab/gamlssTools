@@ -566,12 +566,16 @@ cohens_f2_local <- function(full_mod, null_mod){
 #' 
 #' Check to make sure that the column names and values in a new dataframe are included in an original
 #' dataframe. Checks that numeric values are within expected range and that no new levels have been introduced
-#' for character/factor variables. Written with help from ChatGPT.
+#' for character/factor variables. Every column of `old_df` is checked, and all mismatches are reported
+#' together in a single warning. Written with help from ChatGPT.
 #' 
 #' @param old_df original dataframe (base of comparison)
 #' @param new_df new dataframe
 #' 
-#' @returns logical TRUE/FALSE with explanation
+#' @returns logical: `TRUE` if `new_df` is covered by `old_df`; otherwise `FALSE`, with a warning
+#' listing every mismatched column: numeric columns outside `old_df`'s range (with both ranges),
+#' character/factor columns with values not in `old_df` (up to five shown), columns missing from
+#' `new_df`, and columns of an unsupported type
 #' 
 #' @examples
 #' iris_new_species <- iris %>% sample_n(10) %>% mutate(Species = "Undiscovered")
@@ -581,40 +585,50 @@ cohens_f2_local <- function(full_mod, null_mod){
 #' 
 #' @export
 check_range <- function(old_df, new_df) {
+  out_range   <- character() # numeric columns beyond old_df's range
+  new_values  <- character() # character/factor columns with unseen values
+  not_found   <- character() # columns missing from new_df
+  unsupported <- character() # columns of another type
+
   for (col in colnames(old_df)) {
-    # Check if the column exists in both dataframes
-    if (col %in% colnames(new_df)) {
-      # Check the data type of the column
-      if (is.numeric(old_df[[col]])) {
-        # For numeric columns, check if all values in new_df are within the range of old_df
-        old_range <- range(old_df[[col]], na.rm = TRUE)
-        new_range <- range(new_df[[col]], na.rm = TRUE)
-        
-        if (new_range[1] < old_range[1] || new_range[2] > old_range[2]) {
-          warning(paste("Mismatch in numeric range for column:", col))
-          return(FALSE)
-        }
-        
-      } else if (is.character(old_df[[col]]) || is.factor(old_df[[col]])) {
-        # For categorical columns, check if all levels in new_df are within the levels of old_df
-        old_levels <- unique(old_df[[col]])
-        new_levels <- unique(new_df[[col]])
-        
-        if (!all(new_levels %in% old_levels)) {
-          warning(paste("Mismatch in categorical values for column:", col))
-          return(FALSE)
-        }
-      } else {
-        warning(paste("Unsupported column type in column:", col))
-        return(FALSE)
+    if (!col %in% colnames(new_df)) {
+      not_found <- c(not_found, col)
+      next
+    }
+    old <- old_df[[col]]
+    new <- new_df[[col]]
+    if (is.numeric(old)) {
+      # all values in new_df must be within the range of old_df
+      old_range <- range(old, na.rm = TRUE)
+      new_range <- range(new, na.rm = TRUE)
+      if (new_range[1] < old_range[1] || new_range[2] > old_range[2])
+        out_range <- c(out_range, sprintf("%s (new %s to %s; reference %s to %s)", col,
+                                          signif(new_range[1], 4), signif(new_range[2], 4),
+                                          signif(old_range[1], 4), signif(old_range[2], 4)))
+    } else if (is.character(old) || is.factor(old)) {
+      # all values in new_df must appear in old_df
+      unseen <- setdiff(as.character(unique(new)), as.character(unique(old)))
+      if (length(unseen)) {
+        shown <- paste(utils::head(unseen, 5), collapse = ", ")
+        if (length(unseen) > 5) shown <- paste0(shown, ", ... (", length(unseen), " in all)")
+        new_values <- c(new_values, sprintf("%s (%s)", col, shown))
       }
     } else {
-      warning(paste("Column", col, "not found in new dataframe."))
-      return(FALSE)
+      unsupported <- c(unsupported, col)
     }
   }
-  
-  return(TRUE)
+
+  problems <- c(
+    if (length(out_range))   paste("- outside the numeric range:", paste(out_range, collapse = "; ")),
+    if (length(new_values))  paste("- new categorical values:", paste(new_values, collapse = "; ")),
+    if (length(not_found))   paste("- not found in new data:", paste(not_found, collapse = ", ")),
+    if (length(unsupported)) paste("- unsupported column type:", paste(unsupported, collapse = ", ")))
+  if (length(problems)) {
+    warning(paste(c("Mismatch between the new and reference data:", problems), collapse = "\n"),
+            call. = FALSE)
+    return(FALSE)
+  }
+  TRUE
 }
 
 #' Truncate by Coverage
@@ -749,9 +763,9 @@ trunc_coverage <- function(df,
 #' `sigma` calculates differences in predicted value of sigma (with link-function applied)
 #' @param factor_var_levels (optional) specify the order for factor levels. E.g., `factor_var_levels = c("A", "B")`
 #' would calculate the difference A - B. Required (or inferred from `names(sim_data_list)`) when `df` is `NULL`.
-#' @param datafree logical; `TRUE` (default) predicts the trajectories WITHOUT the original data
-#' (reconstructed from stored coefficients / `pb()`/`pvc()` smooths / `random()` effects), `FALSE` uses `df`
-#' as the fitted data via [gamlss::predictAll()].
+#' @param datafree logical; `TRUE` (default) predicts the trajectories WITHOUT the original data,
+#' falling back to `df` as the fitting data only when the model can't be rebuilt. `FALSE` predicts with
+#' [gamlss::predictAll()] on `df`.
 #' @param ... additional arguments passed to `sim_grid()` (e.g. `special_term`)
 #'
 #' @returns dataframe
@@ -794,10 +808,10 @@ trajectory_diff <- function(gamlssModel,
     L2 <- names(sim_data_list)[2]
   }
 
-  # prediction data: data-free by default; otherwise use `df` as fit_data so
+  # datafree prediction determination
   if (isTRUE(datafree)) {
     if (inherits(gamlssModel, "gamlss") && !.datafree_eligible_gamlss(gamlssModel)) {
-      warning("Model contains a smoother that cannot be predicted data-free; setting datafree=FALSE (using `df` as fit_data)")
+      warning("Model can't be predicted from its coefficients alone; using `df` as the fitting data")
       pred_ref <- df
     } else {
       pred_ref <- NULL
@@ -824,7 +838,8 @@ trajectory_diff <- function(gamlssModel,
                                 x_var = x_var,
                                 centiles = c(0.5),
                                 fit_data = pred_ref,
-                                average_over = FALSE)
+                                average_over = FALSE,
+                                datafree = datafree)
     val_col_name <- "cent_0.5"
     names(pred_dfs) <- sub("fanCentiles_", "", names(pred_dfs)) #drop prefix
   } else if (moment == "sigma"){
@@ -833,7 +848,8 @@ trajectory_diff <- function(gamlssModel,
                               sim_grid_list = sim_list,
                               x_var = x_var,
                               fit_data = pred_ref,
-                              average_over = FALSE)
+                              average_over = FALSE,
+                              datafree = datafree)
     val_col_name <- "sigma"
     names(pred_dfs) <- sub("sigma_", "", names(pred_dfs)) #drop prefix
   }

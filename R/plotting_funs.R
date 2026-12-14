@@ -26,9 +26,8 @@
 #' (i.e. age post-birth + 280 days), use options ending in "_fetal".
 #' @param average_over logical indicating whether to average predicted centiles across each level of `color_var`.
 #' Defaults to `FALSE`, which will plot a different colored centile fan for each level of `color_var`.
-#' @param datafree logical; `TRUE` (default) predicts sigma WITHOUT the original data (reconstructed from
-#' stored coefficients / `pb()`/`pvc()` smooths / `random()` effects), `FALSE` uses `df` as the reference data
-#' via [gamlss::predictAll()].
+#' @param datafree logical; `TRUE` (default) predicts sigma WITHOUT the original data, `FALSE` predicts with
+#' [gamlss::predictAll()] on `df`.
 #' @param sim_data_list optional argument that takes the output of `sim_data()`. Can be useful when you're plotting
 #' many models fit on the same dataframe 
 #' 
@@ -59,7 +58,6 @@ plot_sigma <- function(gamlssModel, df, x_var,
   stopifnot(is.character(x_var))
   pheno <- as.character(get_y(gamlssModel))
 
-  # prediction data for sigma: data-free by default; otherwise use `df` as fit_data
   pred_ref <- if (isTRUE(datafree)) NULL else df
   
   #simulate dataset(s) if not already supplied
@@ -77,7 +75,8 @@ plot_sigma <- function(gamlssModel, df, x_var,
                                  sim_grid_list = sim_list,
                                  x_var = x_var,
                                  fit_data = pred_ref,
-                                 average_over = average_over)
+                                 average_over = average_over,
+                                 datafree = datafree)
   
   names(sigma_dfs) <- sub("sigma_", "", names(sigma_dfs)) #drop prefix
   
@@ -175,11 +174,16 @@ plot_sigma <- function(gamlssModel, df, x_var,
 #' or that one level will be dropped from in each bootstraped sample (when `type=LOSO`). Can also be a list, allowing
 #' stratification within multiple groups e.g. `group_var=c(sex, study)`
 #' @param special_term (optional) passed to `sim_data()`
-#' @param boot_list (optional) output of `bootstrap_gamlss()`
+#' @param boot_list (optional) output of `bootstrap_gamlss()`. Bootstrap models that did not converge
+#' are skipped, with a warning giving how many; it is an error if none converged. Dropping them can
+#' bias the interval slightly, since the resamples that fail to converge tend to be unusual ones.
 #' @param average_over logical indicating whether to average predicted centiles across each level of `color_var`.
 #' @param ci_type options for type of precentile CI to return. `pointwise` (default) calculates percentiles at 500 points
 #' along `x_var`. `sliding` does the same with a sliding window. `simultaneous` implements simultaneous CIs along `x_var`
 #' as described in Gao et al (doi: 10.3390/sym13071212).
+#' @param datafree logical. `TRUE` (default) rebuilds `gamlssModel` and the bootstrap models from their stored
+#' coefficients. `FALSE` predicts sigma with [gamlss::predictAll()] on `df` and each bootstrap model on its
+#' own bootstrap sample.
 #' 
 #' @returns ggplot object
 #'
@@ -200,6 +204,7 @@ plot_sigma_cis <- function(gamlssModel, df, x_var,
                            boot_list = NULL,
                            average_over = FALSE,
                            ci_type = c("pointwise", "sliding", "simultaneous"),
+                           datafree = TRUE,
                            ...){
   ci_type <- match.arg(ci_type)
   opt_args_list <- list(...)
@@ -225,7 +230,8 @@ plot_sigma_cis <- function(gamlssModel, df, x_var,
                        interval, 
                        ci_type = ci_type, 
                        sim_data_list = sim_data_list,
-                       average_over = average_over)
+                       average_over = average_over,
+                       datafree = datafree)
   
   names(ci_list) <- sub("sigma_", "", names(ci_list)) #drop prefix
   if (average_over == FALSE & !is.null(color_var)){
@@ -240,6 +246,7 @@ plot_sigma_cis <- function(gamlssModel, df, x_var,
                      color_var = color_var,
                      average_over = average_over,
                      sim_data_list = sim_data_list,
+                     datafree = datafree,
                      ...)
   
   if (average_over == FALSE & !is.null(color_var)){

@@ -230,6 +230,68 @@ bootstrap_gamlss.gamlss2 <- function(gamlssModel, df=NULL, B=100,
 
 }
 
+# ---- internal: a bootstrap model's own fitting data, for datafree = FALSE ------
+# bootstrap_gamlss() refits each model with its bootstrap sample written into the
+# call (`mod_call$data <- bootstrap_df`), so predictAll() can be run on the exact
+# rows that model saw. NULL when the rebuilt path is used (datafree = TRUE) or for
+# gamlss2 fits, which predict natively.
+#' @keywords internal
+#' @noRd
+.boot_fit_data <- function(m, datafree) {
+  if (!isFALSE(datafree) || !inherits(m, "gamlss")) return(NULL)
+  d <- m$call$data
+  if (!is.data.frame(d))
+    stop("`datafree = FALSE` predicts each bootstrap model with gamlss::predictAll() on ",
+         "its own bootstrap sample, but this model's call doesn't hold one (models from ",
+         "bootstrap_gamlss() do). Use `datafree = TRUE`.", call. = FALSE)
+  d
+}
+
+# ---- internal: no out-of-range warnings for bootstrap models -----------------
+# A bootstrap resample often misses the original data's extreme values, so the
+# grid built from the original df reaches just past nearly every bootstrap model,
+# and each would warn. Evaluates `expr` (lazily, so after the option is set) with
+# out-of-range warnings off (see .range_check_on()) and warns once instead:
+# - datafree = FALSE: predictAll() on each model's own sample skips check_range()
+# - datafree = TRUE: the rebuild skips its per-term pb()/pvc() warnings; only
+#   models with such terms have any to skip
+#' @keywords internal
+#' @noRd
+.boot_skip_range_check <- function(expr, boot_list, datafree) {
+  boots <- Filter(function(m) inherits(m, "gamlss"), boot_list)
+  has_smooth <- function(m) any(vapply(m$parameters, function(p)
+    any(grepl("^(gamlss:{2,3})?(pb|pvc)\\(", colnames(m[[paste0(p, ".s")]]))), logical(1)))
+  msg <- if (!length(boots)) NULL
+         else if (isFALSE(datafree))
+           "skipping check_range() - resampling often misses extreme values, forcing "
+         else if (any(vapply(boots, has_smooth, logical(1))))
+           "skipping out-of-range warnings for pb()/pvc() terms - resampling often misses extreme values, forcing "
+  if (!is.null(msg)) {
+    warning(msg, "bootstrapped models to extrapolate on original df", call. = FALSE)
+    old <- options(gamlssTools.range_check = FALSE)
+    on.exit(options(old), add = TRUE)
+  }
+  expr
+}
+
+# ---- internal: keep only the bootstrap models that converged ------------------
+# The rebuild refuses an unconverged model, so rather than stop the whole CI for
+# one bad replicate, drop those replicates up front (on both prediction paths,
+# so the replicates behind a CI don't depend on `datafree`) and say how many.
+# gamlss2 fits are kept: they have no `converged` flag to check.
+#' @keywords internal
+#' @noRd
+.boot_converged <- function(boot_list) {
+  ok <- vapply(boot_list, function(m) !inherits(m, "gamlss") || isTRUE(m$converged),
+               logical(1))
+  if (!any(ok)) stop("none of the ", length(boot_list), " bootstrap models converged",
+                     call. = FALSE)
+  if (!all(ok))
+    warning("skipping ", sum(!ok), " of ", length(boot_list), " bootstrap model(s) that ",
+            "did not converge", call. = FALSE)
+  boot_list[ok]
+}
+
 #' Bootstrap Confidence Intervals
 #' 
 #' Uses bootstrapped gamlss models to calculate CIs
@@ -237,7 +299,9 @@ bootstrap_gamlss.gamlss2 <- function(gamlssModel, df=NULL, B=100,
 #' Takes output of gamlssTools::bootstrap_gamlss() and uses them to calculate confidence intervals for 
 #' the 50th percentiles OR sigma across the range of `x_var`.
 #' 
-#' @param boot_list output of gamlssTools::bootstrap_gamlss()
+#' @param boot_list output of gamlssTools::bootstrap_gamlss(). Bootstrap models that did not converge
+#' are skipped, with a warning giving how many; it is an error if none converged. Dropping them can
+#' bias the interval slightly, since the resamples that fail to converge tend to be unusual ones.
 #' @param x_var numeric variable to plot confidence intervals across
 #' @param factor_var categorical variable, CIs will be calculated separately at each level.
 #' @param special_term optional, passed to gamlssTools::sim_data()
@@ -251,6 +315,13 @@ bootstrap_gamlss.gamlss2 <- function(gamlssModel, df=NULL, B=100,
 #' @param sim_data_list data simulated from true dataframe (optional, must pass this or `df`)
 #' @param average_over logical indicating whether to average predicted centiles across each level of `factor_var`.
 #' Defaults to `FALSE`, which will plot a different colored centile fan for each level of `factor_var`.
+#' @param datafree logical. `TRUE` (default) rebuilds each bootstrap model from its stored
+#' coefficients. `FALSE` predicts each with [gamlss::predictAll()] on that model's own bootstrap
+#' sample (which [bootstrap_gamlss()] stores in the model's call), the field-standard path. `FALSE`
+#' is refused for models with a numeric-`by` `pvc()` term.
+#' Out-of-range warnings ([check_range()] with `FALSE`, the per-term `pb()`/`pvc()` warnings with `TRUE`)
+#' are skipped for the bootstrap models, with a single warning instead: a resample often misses the
+#' original data's extreme values, so its predictions extrapolate slightly.
 #' 
 #' @returns list of dataframes, with one dataframe for each level of `factor_var`
 #' 
@@ -270,10 +341,12 @@ gamlss_ci <- function(boot_list,
                       ci_type = c("pointwise", "simultaneous"),
                       df=NULL,
                       sim_data_list=NULL,
-                      average_over=FALSE){
+                      average_over=FALSE,
+                      datafree=TRUE){
   stopifnot(interval > 0 && interval < 1)
   moment <- match.arg(moment)
   ci_type <- match.arg(ci_type)
+  boot_list <- .boot_converged(boot_list)
 
   #simulate SINGLE df to calculate centiles from
   ## using 1 df makes CI's calculated at the exact same x_var values, prevents weird spiking
@@ -289,23 +362,27 @@ gamlss_ci <- function(boot_list,
   #for mu, estimate 50th percentile from each gamlss model
   if (moment == "mu"){
     #50th centiles
-    pred_boot_list <- lapply(boot_list,
-                             centile_fan_values,
-                             x_var = x_var,
-                             sim_grid_list = sim_data_list,
-                             centiles = 0.5,
-                             average_over = average_over)
+    pred_boot_list <- .boot_skip_range_check(lapply(boot_list, function(m)
+      centile_fan_values(m,
+                         x_var = x_var,
+                         sim_grid_list = sim_data_list,
+                         centiles = 0.5,
+                         fit_data = .boot_fit_data(m, datafree),
+                         average_over = average_over,
+                         datafree = datafree)), boot_list, datafree)
     
     #name of column to get ci's over
     col_name <- "cent_0.5"
 
   } else if (moment == "sigma"){
     #sigma predictions
-    pred_boot_list <- lapply(boot_list,
-                             sigma_values,
-                             sim_grid_list = sim_data_list,
-                             x_var = x_var,
-                             average_over = average_over)
+    pred_boot_list <- .boot_skip_range_check(lapply(boot_list, function(m)
+      sigma_values(m,
+                   sim_grid_list = sim_data_list,
+                   x_var = x_var,
+                   fit_data = .boot_fit_data(m, datafree),
+                   average_over = average_over,
+                   datafree = datafree)), boot_list, datafree)
     
     #name of column to get ci's over
     col_name <- "sigma"
@@ -452,7 +529,9 @@ simultaneous_pct_ci <- function(df, x_var, col_name, interval){
 #' Takes output of gamlssTools::bootstrap_gamlss() and uses them to calculate confidence intervals for 
 #' the value of `x_var` where the 50th precentile value peaks
 #' 
-#' @param boot_list output of gamlssTools::bootstrap_gamlss()
+#' @param boot_list output of gamlssTools::bootstrap_gamlss(). Bootstrap models that did not converge
+#' are skipped, with a warning giving how many; it is an error if none converged. Dropping them can
+#' bias the interval slightly, since the resamples that fail to converge tend to be unusual ones.
 #' @param x_var numeric variable to plot confidence intervals across
 #' @param factor_var categorical variable, CIs will be calculated separately at each level.
 #' @param special_term optional, passed to gamlssTools::sim_data()
@@ -462,6 +541,13 @@ simultaneous_pct_ci <- function(df, x_var, col_name, interval){
 #' @param sim_data_list data simulated from true dataframe (optional, must pass this or `df`)
 #' @param average_over logical indicating whether to average predicted centiles across each level of `factor_var`.
 #' Defaults to `FALSE`, which will plot a different colored centile fan for each level of `factor_var`.
+#' @param datafree logical. `TRUE` (default) rebuilds each bootstrap model from its stored
+#' coefficients. `FALSE` predicts each with [gamlss::predictAll()] on that model's own bootstrap
+#' sample (which [bootstrap_gamlss()] stores in the model's call), the field-standard path. `FALSE`
+#' is refused for models with a numeric-`by` `pvc()` term.
+#' Out-of-range warnings ([check_range()] with `FALSE`, the per-term `pb()`/`pvc()` warnings with `TRUE`)
+#' are skipped for the bootstrap models, with a single warning instead: a resample often misses the
+#' original data's extreme values, so its predictions extrapolate slightly.
 #' 
 #' @returns list of dataframes, with one dataframe for each level of `factor_var`
 #' 
@@ -480,9 +566,11 @@ peak_ci <- function(boot_list,
                       interval=.95,
                       df=NULL,
                       sim_data_list=NULL,
-                    average_over = FALSE){
+                    average_over = FALSE,
+                    datafree = TRUE){
   stopifnot(interval > 0 && interval < 1)
   moment <- match.arg(moment)
+  boot_list <- .boot_converged(boot_list)
   
   #simulate SINGLE df to calculate centiles from
   ## using 1 df makes CI's calculated at the exact same x_var values, prevents weird spiking
@@ -498,12 +586,14 @@ peak_ci <- function(boot_list,
   #for mu, estimate 50th percentile from each gamlss model
   if (moment == "mu"){
     #50th centiles
-    cent_boot_list <- lapply(boot_list,
-                             centile_fan_values,
-                             sim_grid_list = sim_data_list,
-                             x_var=x_var,
-                             centiles=0.5,
-                             average_over = average_over)
+    cent_boot_list <- .boot_skip_range_check(lapply(boot_list, function(m)
+      centile_fan_values(m,
+                         sim_grid_list = sim_data_list,
+                         x_var=x_var,
+                         centiles=0.5,
+                         fit_data = .boot_fit_data(m, datafree),
+                         average_over = average_over,
+                         datafree = datafree)), boot_list, datafree)
     
     stopifnot(length(boot_list) == length(cent_boot_list))
     
@@ -614,11 +704,20 @@ ci_diffs <- function(ci_list){
 #' @param moment what moment to get CIs for. `mu` returns CIs around 50th centile, `sigma` returns predicted
 #' value of sigma (with link-function applied)
 #' @param interval size of confidence interval to calculate. Defaults to 0.95, or 95%
-#' @param boot_list output of gamlssTools::bootstrap_gamlss() (optional)
+#' @param boot_list output of gamlssTools::bootstrap_gamlss() (optional). Bootstrap models that did not converge
+#' are skipped, with a warning giving how many; it is an error if none converged. Dropping them can
+#' bias the interval slightly, since the resamples that fail to converge tend to be unusual ones.
 #' @param ci_type options for type of precentile CI to return. `pointwise` (default) calculates percentiles at 500 points
 #' along `x_var`. `simultaneous` implements simultaneous CIs along `x_var`as described in Gao et al (doi: 10.3390/sym13071212).
 #' @param factor_var_levels (optional) specify the order for factor levels. E.g., `factor_var_levels = c("A", "B")`
 #' would calculate the difference A - B.
+#' @param datafree logical. `TRUE` (default) rebuilds `gamlssModel` and each bootstrap model from their
+#' stored coefficients. `FALSE` predicts `gamlssModel` with [gamlss::predictAll()] on `df` and each
+#' bootstrap model on its own bootstrap sample (which [bootstrap_gamlss()] stores in the model's call),
+#' the field-standard path. `FALSE` is refused for models with a numeric-`by` `pvc()` term.
+#' Out-of-range warnings ([check_range()] with `FALSE`, the per-term `pb()`/`pvc()` warnings with `TRUE`)
+#' are skipped for the bootstrap models, with a single warning instead: a resample often misses the
+#' original data's extreme values, so its predictions extrapolate slightly.
 #' 
 #' @returns list of dataframes containing differences in trajectories, as well as CIs calculated at each level of `factor_var`
 #' 
@@ -658,7 +757,8 @@ get_median_diffs <- function(gamlssModel,
                              interval=.95,
                              ci_type = c("pointwise", "simultaneous"),
                              boot_list = NULL,
-                             factor_var_levels = NULL){
+                             factor_var_levels = NULL,
+                             datafree = TRUE){
   #only works for 2-levels
   stopifnot(length(unique(df[[factor_var]])) == 2)
   moment <- match.arg(moment)
@@ -669,18 +769,33 @@ get_median_diffs <- function(gamlssModel,
     print(paste("fitting", B, "bootstrap models"))
     boot_list <- bootstrap_gamlss(gamlssModel, df, B, type, stratify, boot_group_var)
   }
+  boot_list <- .boot_converged(boot_list)
   
   #get differences
   print(paste("calculating differences in", factor_var, "levels' trajectories"))
-  med_diff_list <- lapply(boot_list,
-                          trajectory_diff,
-                          df, #may need to update to bootstrapped sample
-                          x_var,
-                          factor_var,
-                          sim_data_list = sim_data_list,  #may need to update to bootstrapped sample
-                          special_term = special_term,
-                          moment = moment,
-                          factor_var_levels = factor_var_levels)
+  if (isFALSE(datafree)) {
+    #predictAll() needs each bootstrap model's own sample, but the grid and the
+    #subtraction order must still come from the original data so every bootstrap
+    #model is evaluated, and differenced, the same way
+    if (is.null(sim_data_list)) {
+      sim_data_list <- do.call(sim_grid, c(list(df, x_var, factor_var, gamlssModel),
+                                           list(special_term = special_term)))
+    }
+    if (is.null(factor_var_levels)) {
+      factor_var_levels <- as.character(unique(df[[factor_var]]))
+    }
+  }
+  med_diff_list <- .boot_skip_range_check(lapply(boot_list, function(m)
+    trajectory_diff(m,
+                    #predictAll() runs on the model's own bootstrap sample
+                    if (isFALSE(datafree)) .boot_fit_data(m, datafree) else df,
+                    x_var,
+                    factor_var,
+                    sim_data_list = sim_data_list,
+                    special_term = special_term,
+                    moment = moment,
+                    factor_var_levels = factor_var_levels,
+                    datafree = datafree)), boot_list, datafree)
   
   #merge across each bootstrap sample
   med_diff_df <- bind_rows(med_diff_list, .id = "boot")
@@ -708,7 +823,8 @@ get_median_diffs <- function(gamlssModel,
                                  sim_data_list = sim_data_list,
                                  special_term = special_term,
                                  moment = moment,
-                                 factor_var_levels = factor_var_levels)
+                                 factor_var_levels = factor_var_levels,
+                                 datafree = datafree)
   
   #make sure that factor levels are being ordered consistently before merge
   col_name2 <- names(true_diff_df)[grep("minus", names(true_diff_df))]

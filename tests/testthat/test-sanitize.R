@@ -72,17 +72,23 @@ test_that("compare_scores() takes a prediction path per model", {
 
   # both sides data-free: isolates what sanitizing changed
   free <- suppressMessages(compare_scores(m, clean, data = d))
-  # fit_data1 predicts the ORIGINAL with its data in scope, so this validates
-  # data-based -> data-free -> sanitized in one number
-  full <- suppressMessages(compare_scores(m, clean, data = d, fit_data1 = d))
+  # datafree1 = FALSE predicts the ORIGINAL with gamlss::predictAll() on its data,
+  # so this validates data-based -> data-free -> sanitized in one number
+  full <- suppressMessages(compare_scores(m, clean, data = d, fit_data1 = d,
+                                          datafree1 = FALSE))
 
   expect_named(full$z_diffs, names(free$z_diffs))
   expect_lt(full$z_diffs[["max"]], 1e-4)
   expect_gt(full$z_diffs[["max"]], 0)       # a vacuous all-zero comparison is not a check
 
   # the argument is per model, so it can be given on either side
-  flip <- suppressMessages(compare_scores(clean, m, data = d, fit_data2 = d))
+  flip <- suppressMessages(compare_scores(clean, m, data = d, fit_data2 = d,
+                                          datafree2 = FALSE))
   expect_equal(flip$z_diffs[["max"]], full$z_diffs[["max"]], tolerance = 1e-12)
+
+  # fit_data alone doesn't switch a rebuildable model to predictAll()
+  same <- suppressMessages(compare_scores(m, clean, data = d, fit_data1 = d))
+  expect_equal(same$z_diffs, free$z_diffs)
 })
 
 test_that("sanitize refuses a data-dependent parametric term", {
@@ -283,7 +289,7 @@ test_that("pvc(by = factor) models sanitize exactly and lose their per-observati
   expect_equal(suppressMessages(compare_scores(m, clean, data = d))$z_diffs[["max"]], 0)
   # against data-based predictAll(), which refits the smoother: close, not exact
   full <- suppressWarnings(suppressMessages(
-    compare_scores(m, clean, data = d, fit_data1 = d)))
+    compare_scores(m, clean, data = d, fit_data1 = d, datafree1 = FALSE)))
   expect_lt(full$z_diffs[["max"]], 1e-4)
   expect_gt(full$z_diffs[["max"]], 0)
 

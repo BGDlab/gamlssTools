@@ -19,6 +19,7 @@ plot_sigma_cis(
   boot_list = NULL,
   average_over = FALSE,
   ci_type = c("pointwise", "sliding", "simultaneous"),
+  datafree = TRUE,
   ...
 )
 }
@@ -53,13 +54,19 @@ stratification within multiple groups e.g. \code{group_var=c(sex, study)}}
 
 \item{special_term}{(optional) passed to \code{sim_data()}}
 
-\item{boot_list}{(optional) output of \code{bootstrap_gamlss()}}
+\item{boot_list}{(optional) output of \code{bootstrap_gamlss()}. Bootstrap models that did not converge
+are skipped, with a warning giving how many; it is an error if none converged. Dropping them can
+bias the interval slightly, since the resamples that fail to converge tend to be unusual ones.}
 
 \item{average_over}{logical indicating whether to average predicted centiles across each level of \code{color_var}.}
 
 \item{ci_type}{options for type of precentile CI to return. \code{pointwise} (default) calculates percentiles at 500 points
 along \code{x_var}. \code{sliding} does the same with a sliding window. \code{simultaneous} implements simultaneous CIs along \code{x_var}
 as described in Gao et al (doi: 10.3390/sym13071212).}
+
+\item{datafree}{logical. \code{TRUE} (default) rebuilds \code{gamlssModel} and the bootstrap models from their stored
+coefficients. \code{FALSE} predicts sigma with \code{\link[gamlss:predict.gamlss]{gamlss::predictAll()}} on \code{df} and each bootstrap model on its
+own bootstrap sample.}
 }
 \value{
 ggplot object

@@ -19,7 +19,8 @@ get_median_diffs(
   interval = 0.95,
   ci_type = c("pointwise", "simultaneous"),
   boot_list = NULL,
-  factor_var_levels = NULL
+  factor_var_levels = NULL,
+  datafree = TRUE
 )
 }
 \arguments{
@@ -57,10 +58,20 @@ value of sigma (with link-function applied)}
 \item{ci_type}{options for type of precentile CI to return. \code{pointwise} (default) calculates percentiles at 500 points
 along \code{x_var}. \code{simultaneous} implements simultaneous CIs along \code{x_var}as described in Gao et al (doi: 10.3390/sym13071212).}
 
-\item{boot_list}{output of gamlssTools::bootstrap_gamlss() (optional)}
+\item{boot_list}{output of gamlssTools::bootstrap_gamlss() (optional). Bootstrap models that did not converge
+are skipped, with a warning giving how many; it is an error if none converged. Dropping them can
+bias the interval slightly, since the resamples that fail to converge tend to be unusual ones.}
 
 \item{factor_var_levels}{(optional) specify the order for factor levels. E.g., \code{factor_var_levels = c("A", "B")}
 would calculate the difference A - B.}
+
+\item{datafree}{logical. \code{TRUE} (default) rebuilds \code{gamlssModel} and each bootstrap model from their
+stored coefficients. \code{FALSE} predicts \code{gamlssModel} with \code{\link[gamlss:predict.gamlss]{gamlss::predictAll()}} on \code{df} and each
+bootstrap model on its own bootstrap sample (which \code{\link[=bootstrap_gamlss]{bootstrap_gamlss()}} stores in the model's call),
+the field-standard path. \code{FALSE} is refused for models with a numeric-\code{by} \code{pvc()} term.
+Out-of-range warnings (\code{\link[=check_range]{check_range()}} with \code{FALSE}, the per-term \code{pb()}/\code{pvc()} warnings with \code{TRUE})
+are skipped for the bootstrap models, with a single warning instead: a resample often misses the
+original data's extreme values, so its predictions extrapolate slightly.}
 }
 \value{
 list of dataframes containing differences in trajectories, as well as CIs calculated at each level of \code{factor_var}

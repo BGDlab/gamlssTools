@@ -257,7 +257,14 @@
   random_lab <- sm[grepl("^random\\(", sm)]
   param_lab  <- setdiff(tl, sm)
   xlev <- object[[paste0(p, ".xlevels")]] # training levels of each factor
-  
+
+  # confirm all covars are in newdata (ignoring drop.term)
+  need <- setdiff(.formula_vars(tt[[length(tt)]]), drop.term)  # right-hand side
+  miss <- setdiff(need, names(newdata))
+  if (length(miss))
+    stop("`newdata` is missing column(s) needed to predict ", p, ": ",
+         paste(miss, collapse = ", "), call. = FALSE)
+
   # factor covariates -> training levels
   for (fv in names(xlev)) {
     if (!is.null(drop.term) && fv == drop.term) {
@@ -320,7 +327,7 @@
     if (!is.null(drop.term) && drop.term %in% c(spec$x, spec$by)) next   # dropped -> 0
     x <- newdata[[spec$x]]
     #drop x outside fitted range
-    if (any(x < spec$xl | x > spec$xr, na.rm = TRUE))
+    if (.range_check_on() && any(x < spec$xl | x > spec$xr, na.rm = TRUE))
       warning(lab, ": ", sum(x < spec$xl | x > spec$xr, na.rm = TRUE),
               " value(s) of ", spec$x, " outside the fitted range [",
               signif(spec$xl, 4), ", ", signif(spec$xr, 4), "]; pvc() smooths ",
@@ -364,6 +371,10 @@
     }
     lp <- lp + b
   }
+  # one value per newdata row
+  if (length(lp) != NROW(newdata))
+    stop("data-free rebuild of ", p, " returned ", length(lp), " value(s) for ",
+         NROW(newdata), " row(s) of `newdata`", call. = FALSE)
   lp                                                   # link-scale predictor, one per row
 }
 
@@ -379,9 +390,16 @@
 # Returns a named list (mu, sigma, nu, tau) of response-scale fitted
 # parameters on `newdata`. Shape matches 
 # predictAll(object, newdata, type = "response")
+# Refuses a model gamlss reports as not converged: its stored smoother
+# coefficients needn't match fitted(), so a rebuild from them can be badly off.
+# (sanitize_gamlss() refuses these too, so a sanitized model always passes.)
 #' @keywords internal
 #' @noRd
 .predictAll_nodata_gamlss <- function(object, newdata, drop.term = NULL) {
+  if (!isTRUE(object$converged))
+    stop("the model did not converge, so the smoother coefficients stored in it may not ",
+         "match its fitted values and can't be rebuilt reliably. Refit with more cycles ",
+         "(e.g. a higher `n.cyc` in gamlss.control()).", call. = FALSE)
   params <- object$parameters                       
   out <- lapply(params, function(p) {
     lp <- .lp_nodata_gamlss(object, p, newdata, drop.term = drop.term)
@@ -394,14 +412,21 @@
 
 # ---- internal: dispatcher used by the centile/scoring functions --------------
 # Returns response-scale fitted parameters (predictAll-shaped named list) for
-# `newdata`. When `data` is NULL, get data-free, else pass to predictAll() 
-# (except for pvc(x, by = <numeric>)). `drop.term` -> baseline in data-free
-# path, unused by the predictAll path
+# `newdata`.
 #' @keywords internal
 #' @noRd
-.predict_params_gamlss <- function(object, newdata, data = NULL, drop.term = NULL) {
-  # data-free path
-  if (is.null(data) && .datafree_eligible_gamlss(object, drop.term = drop.term)) {
+.predict_params_gamlss <- function(object, newdata, data = NULL, drop.term = NULL,
+                                   datafree = TRUE, range_check = TRUE) {
+  if (!(isTRUE(datafree) || isFALSE(datafree)))
+    stop("`datafree` must be TRUE or FALSE", call. = FALSE)
+  # caller asked for gamlss's own predictAll(), whatever the model allows
+  if (isFALSE(datafree))
+    return(.force_predictAll_gamlss(object, newdata, data, range_check = range_check))
+  # with the fitting data in hand, record any pvc(by = <numeric>) training means
+  if (!is.null(data) && length(.numeric_pvc_labels(object)))
+    object <- .pvc_fill_by_means(object, data)
+  # rebuilt path
+  if (.datafree_eligible_gamlss(object, drop.term = drop.term)) {
     return(.predictAll_nodata_gamlss(object, newdata, drop.term = drop.term))
   }
   # no data but can't be rebuilt: explain what's missing
@@ -420,16 +445,78 @@
     stop("Model contains a term that can't be reconstructed without the original ",
          "data. Supply the original fitting data (e.g. `fit_data`)")
   }
-  # data supplied, but predictAll() would misscenter a pvc(by=<numeric>)
-  if (.has_numeric_pvc(object)) {
-    object <- .pvc_fill_by_means(object, data) #try to get means for centering
-    if (.datafree_eligible_gamlss(object, drop.term = drop.term))
-      return(.predictAll_nodata_gamlss(object, newdata, drop.term = drop.term))
+  # data supplied, but predictAll() would mis-centre a pvc(by = <numeric>)
+  if (length(.numeric_pvc_labels(object)))
     stop("Model is not eligible for data-free prediction, but predictAll() ",
          "returns incorrect outputs for pvc(x, by = <numeric>) ", call. = FALSE)
-  }
   # gamlss path
+  if (range_check) .predictAll_range_check(object, newdata, data)
   predictAll(object, newdata = newdata, data = data, type = "response")
+}
+
+# ---- internal: gamlss::predictAll(), on request -----------------------------
+# The `datafree = FALSE` path:
+#' @keywords internal
+#' @noRd
+.force_predictAll_gamlss <- function(object, newdata, data, range_check = TRUE) {
+  if (!is.null(attr(object, "sanitized")))
+    stop("`datafree = FALSE` predicts with gamlss::predictAll(), which can't run on a ",
+         "sanitized model (its per-observation data has been removed). Use ",
+         "`datafree = TRUE`, or the unsanitized model.", call. = FALSE)
+  pvc <- .numeric_pvc_labels(object)
+  if (length(pvc))
+    stop("`datafree = FALSE` (gamlss::predictAll()) is not supported for models with ",
+         "a pvc(x, by = z) term with numeric z: predictAll() re-centres z on the ",
+         "fitting data plus newdata, so it mis-predicts these terms. Found: ",
+         paste(pvc, collapse = "; "), ". Use `datafree = TRUE`.", call. = FALSE)
+  if (is.null(data))
+    stop("`datafree = FALSE` predicts with gamlss::predictAll(), which needs the data ",
+         "the model was fitted on: supply it (e.g. `fit_data`).", call. = FALSE)
+  if (range_check) .predictAll_range_check(object, newdata, data)
+  predictAll(object, newdata = newdata, data = data, type = "response")
+}
+
+# ---- internal: warn when predictAll() would extrapolate ----------------------
+# The rebuilt path warns per smooth term when x leaves the fitted range; this is
+# the predictAll() path's equivalent. check_range() compares each model predictor
+# in `newdata` with its range (numeric) or levels (factor/character) in the
+# fitting data, listing every mismatch in one warning. Restricted to predictors present
+# in both, so a column predictAll() doesn't need can't trigger a spurious
+# "not found" warning.
+# Switched off, like the rebuild's pb()/pvc() out-of-range warnings, by
+# .range_check_on() (see .boot_skip_range_check()).
+#' @keywords internal
+#' @noRd
+.predictAll_range_check <- function(object, newdata, data) {
+  if (!.range_check_on()) return(invisible(NULL))
+  vars <- intersect(intersect(list_predictors(object), names(data)), names(newdata))
+  if (length(vars))
+    check_range(as.data.frame(data)[vars], as.data.frame(newdata)[vars])
+  invisible(NULL)
+}
+
+# ---- internal: the numeric-by pvc() terms in a fit ---------------------------
+# Returns them labelled "<parameter>: <term>", empty when there are none. The
+# type is read from the smoother itself (works for sanitized models, and for
+# a namespaced gamlss::pvc() label): a sanitized smoother's spec records it,
+# otherwise a numeric-by smoother stores a non-factor `by` vector. A pvc()
+# without `by` stores a plain list, not class "pvc".
+#' @keywords internal
+#' @noRd
+.numeric_pvc_labels <- function(object) {
+  out <- character()
+  for (p in object$parameters) {
+    labs <- colnames(object[[paste0(p, ".s")]])
+    smos <- object[[paste0(p, ".coefSmo")]]
+    for (i in seq_along(smos)) {
+      sm <- smos[[i]]
+      if (!inherits(sm, "pvc")) next
+      numeric <- if (!is.null(sm$spec)) identical(sm$spec$type, "numeric")
+                 else !is.null(sm$by) && !isTRUE(sm$is.Factor)
+      if (numeric) out <- c(out, paste0(p, ": ", if (i <= length(labs)) labs[i] else "pvc()"))
+    }
+  }
+  out
 }
 
 ################################################
@@ -492,7 +579,7 @@
   out <- rep(NA_real_, length(x)) # tmp fill with NA
   # warn x outside training range
   out_rng <- ok & (x < spec$xl | x > spec$xr)
-  if (any(out_rng))
+  if (.range_check_on() && any(out_rng))
     warning(lab, ": ", sum(out_rng), " value(s) of ", spec$x,
             " outside the fitted range [", signif(spec$xl, 4), ", ",
             signif(spec$xr, 4), "]; pb() smooths do not extrapolate (the ",
@@ -520,6 +607,9 @@
 # predict()/predictAll() cannot be trusted for pvc(x, by = z) with a numeric z:
 # they refit the smoother on rbind(data, newdata) making pvc() recenter z on the
 # the combined data, so centering shifts - this fun uses the training mean of z.
+# Even with the mean unchanged the refit re-runs the lambda search, and for a
+# GAIC pvc() in sigma predictAll() misses the fitted values on the training rows
+# themselves (gamlss 5.5.0), so the rebuild may be preferred.
 # 
 # Two things are not stored by gamlss and have to be recovered:
 #   * mean_train(z): the stored by vector is already centered. It is read from a
@@ -656,9 +746,9 @@
 
 # ---- internal: record pvc() by-variable means from the fitting data ----------
 # For each numeric-by pvc() term whose training mean isn't already known, take
-# it from `data` (training rows complete on the model's variables, as gamlss 
-# would fit), and store it on the smoother as `$by_mean`. Returns the updated 
-# object.
+# it from `data` (training rows complete on the model's variables, as gamlss
+# would fit), and store it on the smoother as `$by_mean`. Stops when `data`
+# demonstrably isn't the fitting data. Returns the updated object.
 #' @keywords internal
 #' @noRd
 .pvc_fill_by_means <- function(object, data) {
@@ -680,16 +770,27 @@
       if (!is.numeric(z)) next
       z  <- z[cc]                                      # restricted to the fitted rows
       sm <- object[[paste0(p, ".coefSmo")]][[i]]
-      # check against stored by vector, when present, which should be z shifted by a constant
-      if (!is.null(sm$by) && length(sm$by) == length(z)) {
-        d <- z - as.numeric(sm$by)                     # should be mean(z) in every row
-        if (diff(range(d)) > 1e-8 * max(1, abs(d)))
-          warning("`", spec$by, "` in the supplied data does not match the data ",
-                  "used to fit ", labs[i], "; its centering may be wrong.", call. = FALSE)
-      } else if (!is.null(sm$by)) {
-        warning("the supplied data has ", length(z), " usable rows but ", labs[i],
-                " was fitted on ", length(sm$by), "; its centering may be wrong.",
-                call. = FALSE)
+      # check `data` against the stored by vector, z_train - mean(z_train). A
+      # mismatch means the mean taken here would mis-centre every prediction, so
+      # it is an error, not a warning. (A pure shift, z_train + c, can't be told
+      # apart from the training data: the centred vector carries no mean.)
+      if (!is.null(sm$by)) {
+        zc <- as.numeric(sm$by)
+        if (length(z) != length(zc))
+          stop("the supplied data has ", length(z), " usable row(s) for `", spec$by,
+               "` but ", p, ": ", labs[i], " was fitted on ", length(zc), ", so ",
+               "its training mean can't be taken from it. Supply the data the ",
+               "model was fitted on.", call. = FALSE)
+        tol <- 1e-8 * max(1, abs(z))
+        # same rows, same order: z - zc is the training mean in every row;
+        # same rows, any order: the sorted, centred values agree
+        same <- diff(range(z - zc)) <= tol ||
+                max(abs(sort(z - mean(z)) - sort(zc))) <= tol
+        if (!same)
+          stop("`", spec$by, "` in the supplied data is not the `", spec$by,
+               "` that ", p, ": ", labs[i], " was fitted on, so its training ",
+               "mean can't be taken from it. Supply the data the model was ",
+               "fitted on.", call. = FALSE)
       }
       # store the training mean on the smoother
       object[[paste0(p, ".coefSmo")]][[i]]$by_mean <- mean(z)
@@ -717,18 +818,11 @@
   out
 }
 
-# ---- internal: does the fit contain a numeric-by pvc() term? -----------------
+# ---- internal: are out-of-range warnings on? ---------------------------------
+# Both prediction paths warn when the data to predict leaves the fitted range:
+# the rebuild per pb()/pvc() term, predictAll() via check_range(). Setting
+# options(gamlssTools.range_check = FALSE) turns both off; the bootstrap functions
+# do so while predicting their bootstrap models (see .boot_skip_range_check()).
 #' @keywords internal
 #' @noRd
-.has_numeric_pvc <- function(object) {
-  for (p in object$parameters) {
-    for (sm in object[[paste0(p, ".coefSmo")]]) {
-      if (!inherits(sm, "pvc")) next
-      # if sanitized, the spec records the type
-      if (!is.null(sm$spec)) { if (sm$spec$type == "numeric") return(TRUE); next }
-      # else look for stored 'by' vector that isn't a factor
-      if (!is.null(sm$by) && !isTRUE(sm$is.Factor)) return(TRUE)
-    }
-  }
-  FALSE
-}
+.range_check_on <- function() !isFALSE(getOption("gamlssTools.range_check", TRUE))

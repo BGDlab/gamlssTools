@@ -12,7 +12,10 @@ check_range(old_df, new_df)
 \item{new_df}{new dataframe}
 }
 \value{
-logical TRUE/FALSE with explanation
+logical: \code{TRUE} if \code{new_df} is covered by \code{old_df}; otherwise \code{FALSE}, with a warning
+listing every mismatched column: numeric columns outside \code{old_df}'s range (with both ranges),
+character/factor columns with values not in \code{old_df} (up to five shown), columns missing from
+\code{new_df}, and columns of an unsupported type
 }
 \description{
 See whether column names/value ranges are encompassed by another dataframe
@@ -20,7 +23,8 @@ See whether column names/value ranges are encompassed by another dataframe
 \details{
 Check to make sure that the column names and values in a new dataframe are included in an original
 dataframe. Checks that numeric values are within expected range and that no new levels have been introduced
-for character/factor variables. Written with help from ChatGPT.
+for character/factor variables. Every column of \code{old_df} is checked, and all mismatches are reported
+together in a single warning. Written with help from ChatGPT.
 }
 \examples{
 iris_new_species <- iris \%>\% sample_n(10) \%>\% mutate(Species = "Undiscovered")

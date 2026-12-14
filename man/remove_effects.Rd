@@ -10,7 +10,8 @@ remove_effects(
   data,
   fit_data = NULL,
   rm_terms = NULL,
-  zero_terms = NULL
+  zero_terms = NULL,
+  datafree = TRUE
 )
 
 resid_data(gamlssModel, df, og_data = NULL, rm_terms = NULL, zero_terms = NULL)
@@ -25,6 +26,10 @@ resid_data(gamlssModel, df, og_data = NULL, rm_terms = NULL, zero_terms = NULL)
 \item{rm_terms}{(optional) list of term(s) whose effects will be residualized (set to mean/mode)}
 
 \item{zero_terms}{(optional) list of NUMERIC term(s) whose effects will be removed completely (set to zero)}
+
+\item{datafree}{logical. \code{TRUE} (default) rebuilds the model's parameters from its stored
+coefficients whenever possible, using \code{fit_data} only when necessary. \code{FALSE} predicts with
+\code{\link[gamlss:predict.gamlss]{gamlss::predictAll()}} on \code{fit_data}.}
 }
 \value{
 dataframe with the outcome var of the gamlssModel residualized
@@ -43,10 +48,10 @@ Because the adjustment is applied on the response scale, for non-identity mu lin
 back-transformed mean difference (the standard approximation).
 
 By default (\code{fit_data = NULL}) mu is reconstructed WITHOUT the original fitting data whenever
-possible (from the model's stored coefficients, \code{pb()}/\code{pvc()} smooths and \code{random()} effects). Supplying
-\code{fit_data} forces prediction via \code{\link[gamlss:predict.gamlss]{gamlss::predictAll()}} with those data, and is required when the
-model contains a non-reconstructable smoother (\code{cs()}, \code{ps()}, \code{ga()}, \code{s()}). \code{fit_data} is also
-the reference distribution used to compute the mean/mode each \code{rm_terms} value is held at.
+possible, even when \code{fit_data} is supplied. \code{fit_data} is required when the model contains a
+non-reconstructable smoother (\code{cs()}, \code{ps()}, \code{ga()}, \code{s()}). You can also set \code{datafree = FALSE},
+to force prediction via \code{\link[gamlss:predict.gamlss]{gamlss::predictAll()}}. \code{fit_data} is also the reference distribution used
+to compute the mean/mode each \code{rm_terms} value is held at.
 
 \code{resid_data()} is a deprecated alias for \code{remove_effects()}. Its \code{df} and \code{og_data}
 arguments map onto \code{data} and \code{fit_data}; \code{rm_terms} and \code{zero_terms} are passed through unchanged.

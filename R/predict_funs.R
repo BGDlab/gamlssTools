@@ -89,12 +89,13 @@ pred_centile <- function(centile_returned, df, q_func, n_param) {
 #' `x_var`.
 #'
 #' @details
-#' For \link[gamlss]{gamlss} fits, by default (`fit_data = NULL`) centiles are predicted
-#' WITHOUT the original data by reconstructing the model's parameters from its stored
-#' coefficients, `pb()`/`pvc()` smooths and `random()` effects. Supplying `fit_data` forces
-#' prediction via [gamlss::predictAll()] using the original data and is required
-#' if the model contains a smoother that cannot be rebuilt data-free (`cs()`, `ps()`, `ga()`,
-#' `s()`). For \link[gamlss2]{gamlss2} fits, prediction uses gamlss2's own `predict()`
+#' For \link[gamlss]{gamlss} fits, by default centiles are predicted WITHOUT the original
+#' data by reconstructing the model's parameters for any models that are eligible. Set 
+#' `datafree = FALSE` to predict with [gamlss::predictAll()] on `fit_data` instead.
+#' `fit_data` is required if the model contains a smoother that cannot be rebuilt
+#' (`cs()`, `ps()`, `ga()`, `s()`), which is then predicted via [gamlss::predictAll()], or a
+#' `pvc(x, by = z)` with a numeric `z` whose training mean is not stored in the model.
+#' For \link[gamlss2]{gamlss2} fits, prediction uses gamlss2's own `predict()`
 #' so no `fit_data` is necessary.
 #'
 #' @param gamlssModel gamlss or gamlss2 model object
@@ -107,6 +108,8 @@ pred_centile <- function(centile_returned, df, q_func, n_param) {
 #' @param average_over logical indicating whether to return percentiles and
 #' peaks averaged across multiple levels of a factor, with each level represented as
 #' a dataframe in `sim_grid_list`. Defaults to `FALSE`
+#' @param datafree logical. `TRUE` (default) rebuilds the model's parameters from its stored
+#' coefficients whenever possible. `FALSE` predicts with [gamlss::predictAll()] on `fit_data`.
 #'
 #' @returns list of dataframes containing predicted centiles across range of predictors
 #'
@@ -126,7 +129,8 @@ centile_fan_values <- function(gamlssModel,
                                x_var,
                                centiles = c(0.01, 0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 0.95, 0.99),
                                fit_data = NULL,
-                               average_over = FALSE){
+                               average_over = FALSE,
+                               datafree = TRUE){
   UseMethod("centile_fan_values")
 }
 
@@ -136,7 +140,8 @@ centile_fan_values.gamlss <- function(gamlssModel,
                                       x_var,
                                       centiles = c(0.01, 0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 0.95, 0.99),
                                       fit_data = NULL,
-                                      average_over = FALSE){
+                                      average_over = FALSE,
+                                      datafree = TRUE){
 
   #get dist type (e.g. GG, BCCG) and write out function
   fname <- gamlssModel$family[1]
@@ -158,9 +163,10 @@ centile_fan_values.gamlss <- function(gamlssModel,
     stopifnot(x_var %in% names(sim_grid_list[[factor_level]]))
     sub_df <- sim_grid_list[[factor_level]]
 
-    # Predict centiles (data-free by default; fit_data forces predictAll path)
+    # Predict centiles
     print("predicting centiles")
-    pred_df <- .predict_params_gamlss(gamlssModel, newdata = sub_df, data = fit_data)
+    pred_df <- .predict_params_gamlss(gamlssModel, newdata = sub_df, data = fit_data,
+                                      datafree = datafree)
 
     fanCentiles <- lapply(centiles, .centile_value, params = pred_df, q_func = qfun, n_param = n_param)
     names(fanCentiles) <- paste0("cent_", centiles)
@@ -207,7 +213,9 @@ centile_fan_values.gamlss2 <- function(gamlssModel,
                                        x_var,
                                        centiles = c(0.01, 0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 0.95, 0.99),
                                        fit_data = NULL,
-                                       average_over = FALSE){
+                                       average_over = FALSE,
+                                       datafree = TRUE){
+  # `datafree` doesn't apply: gamlss2 always predicts with its own predict()
 
   #get dist type (e.g. GG, BCCG) and write out function
   fname <- gamlssModel$family[[1]]
@@ -381,20 +389,23 @@ centile_predict <- function(gamlssModel,
 #' "z scores" depending on distribution family of the model.
 #'
 #' @details
-#' For \link[gamlss]{gamlss} fits, by default (`fit_data=NULL`) centiles are computed by reconstructing
-#' parameters from stored coefficients, `pb()`/`pvc()` smooths and `random()` effects.
-#' Supplying `fit_data` (original fitting data) forces the exact [gamlss::predictAll()] path
-#' (and additionally checks that `data` falls within its covariate range);
-#' `fit_data` is necessary when the model contains a non-reconstructable smoother
-#' (`cs()`, `ps()`, `ga()`, `s()`). \link[gamlss2]{gamlss2} fits use gamlss2's own `predict()`.
+#' By default, for all eligible \link[gamlss]{gamlss} fits, centiles are computed by 
+#' reconstructing parameters from stored coefficients. Set `datafree = FALSE` to predict 
+#' with [gamlss::predictAll()] on `fit_data` instead (refused for models with a numeric-
+#' `by` `pvc()` term). Supplying `fit_data` (original fitting data) additionally checks 
+#' that `data` falls within its covariate range. `fit_data` is necessary when the model 
+#' contains a non-reconstructable smoother (`cs()`, `ps()`, `ga()`, `s()`), which is 
+#' then predicted via [gamlss::predictAll()], or a `pvc(x, by = z)` with a numeric `z` 
+#' whose training mean is not stored in the model. \link[gamlss2]{gamlss2} fits use 
+#' gamlss2's own `predict()`.
 #' 
 #' Original idea based on Jenna's function [calculatePhenotypeCentile()](https://github.com/jmschabdach/mpr_analysis/blob/70466ccc5f8f91949b22745c227017bf47ab825c/r/lib_mpr_analysis.r#L67)
 #' and [gamlss::z.scores()].
 #'
 #' @param gamlssModel gamlss or gamlss2 model object
 #' @param data dataframe of observations to score
-#' @param fit_data (optional) original fitting data. Supplying it forces prediction via
-#' [gamlss::predictAll()] with those data and range-checks `data` against them.
+#' @param fit_data (optional) original fitting data. Range-checks `data` against it, and is
+#' used for prediction only when the model can't be rebuilt from its coefficients (see details).
 #' @param standardize logical indicating whether to also calculate and return standardized (pseudo z-)scores
 #' @param batch_term (optional) variable for which new levels' offsets are estimated and removed.
 #' @param ref_data (optional) reference observations used to estimate each new batch level's
@@ -402,6 +413,9 @@ centile_predict <- function(gamlssModel,
 #' in `data` (e.g. `~ dx == "CN"`), or the equivalent character string. Requires `batch_term`.
 #' @param min_ref (optional) specifies the minimum number of datapoints necessary to deliver trustworthy
 #' batch estimates, otherwise returns `NA`. Defaults to 5, though 75 was found to be optimal in testing.
+#' @param datafree logical. `TRUE` (default) rebuilds the model's parameters from its stored
+#' coefficients whenever possible, using `fit_data` for prediction only when it can't or when set
+#' to `FALSE` (see details).
 #'
 #' @section Optional dependency:
 #' `batch_term` requires the **dev** branch of the suggested package gamlss2charts,
@@ -441,13 +455,15 @@ centile_predict <- function(gamlssModel,
 #'
 #' @export
 score_centiles <- function(gamlssModel, data, fit_data = NULL, standardize = FALSE,
-                           batch_term = NULL, ref_data = NULL, min_ref = 5){
+                           batch_term = NULL, ref_data = NULL, min_ref = 5,
+                           datafree = TRUE){
   UseMethod("score_centiles")
 }
 
 #' @export
 score_centiles.gamlss <- function(gamlssModel, data, fit_data = NULL, standardize = FALSE,
-                                  batch_term = NULL, ref_data = NULL, min_ref = 5){
+                                  batch_term = NULL, ref_data = NULL, min_ref = 5,
+                                  datafree = TRUE){
   #data.table/tbl_df break the data.frame indexing used below
   data     <- .as_plain_df(data)
   fit_data <- .as_plain_df(fit_data)
@@ -554,7 +570,9 @@ score_centiles.gamlss <- function(gamlssModel, data, fit_data = NULL, standardiz
   #check if there's in-sample data and score
   if (length(in_idx) > 0){
     #predict, using fit_data if supplied
-    predModel <- .predict_params_gamlss(gamlssModel, newdata=newData, data=fit_data)
+    # range already checked above, against fit_data
+    predModel <- .predict_params_gamlss(gamlssModel, newdata=newData, data=fit_data,
+                                        datafree = datafree, range_check = FALSE)
 
     #evaluate the family CDF at every observed value in one vectorised call
     in_centiles <- .centile_prob(predict_me, predModel, pfun,
@@ -586,7 +604,9 @@ score_centiles.gamlss <- function(gamlssModel, data, fit_data = NULL, standardiz
 
 #' @export
 score_centiles.gamlss2 <- function(gamlssModel, data, fit_data = NULL, standardize = FALSE,
-                                   batch_term = NULL, ref_data = NULL, min_ref = 5){
+                                   batch_term = NULL, ref_data = NULL, min_ref = 5,
+                                   datafree = TRUE){
+  # `datafree` doesn't apply: gamlss2 always predicts with its own predict()
   #data.table/tbl_df break the data.frame indexing used below
   data     <- .as_plain_df(data)
   fit_data <- .as_plain_df(fit_data)
@@ -748,12 +768,12 @@ pred_og_centile <- function(gamlssModel, og.data, get.std.scores = FALSE, new.da
 #' the value of sigma (after link function is applied) as a way to visualize variability.
 #'
 #' @details
-#' For \link[gamlss]{gamlss} fits, by default (`fit_data = NULL`) sigma is predicted WITHOUT
-#' the original data by reconstructing the model's parameters from its stored coefficients,
-#' `pb()`/`pvc()` smooths and `random()` effects. Supplying `fit_data` forces prediction via
-#' [gamlss::predictAll()], and is required for a model with a non-reconstructable
-#' smoother (`cs()`, `ps()`, `ga()`, `s()`). \link[gamlss2]{gamlss2} fits use gamlss2's own
-#' `predict()`.
+#' For \link[gamlss]{gamlss} fits, by default (`datafree = TRUE`) sigma is predicted WITHOUT
+#' the original data by reconstructing the model's parameters whenever possible. Set
+#' `datafree = FALSE` to predict with [gamlss::predictAll()] on `fit_data` instead (refused for
+#' models with a numeric-`by` `pvc()` term).
+#' `fit_data` is required for a model with a non-reconstructable smoother (`cs()`, `ps()`, `ga()`, `s()`). \link[gamlss2]{gamlss2} fits use 
+#' gamlss2's own `predict()`.
 #'
 #' @param gamlssModel gamlss or gamlss2 model object
 #' @param sim_grid_list list of simulated dataframes returned by [sim_grid()]
@@ -762,6 +782,9 @@ pred_og_centile <- function(gamlssModel, og.data, get.std.scores = FALSE, new.da
 #' @param average_over logical indicating whether to return sigma averaged across multiple
 #' levels of a factor, with each level represented as a dataframe in `sim_grid_list`.
 #' Defaults to `FALSE`.
+#' @param datafree logical. `TRUE` (default) rebuilds the model's parameters from its stored
+#' coefficients whenever possible, using `fit_data` for prediction only when it can't or when
+#' set to `FALSE` (see details)
 #'
 #' @returns list of dataframes containing predicted sigma across range of predictors
 #'
@@ -777,7 +800,8 @@ sigma_values <- function(gamlssModel,
                          sim_grid_list,
                          x_var,
                          fit_data = NULL,
-                         average_over = FALSE){
+                         average_over = FALSE,
+                         datafree = TRUE){
   UseMethod("sigma_values")
 }
 
@@ -786,7 +810,8 @@ sigma_values.gamlss <- function(gamlssModel,
                                 sim_grid_list,
                                 x_var,
                                 fit_data = NULL,
-                                average_over = FALSE){
+                                average_over = FALSE,
+                                datafree = TRUE){
   #initialize empty list(s)
   sig_result_list <- list()
 
@@ -799,7 +824,8 @@ sigma_values.gamlss <- function(gamlssModel,
 
     #predict sigma response (data-free by default; fit_data forces predictAll path)
     print("predicting sigma")
-    sig_response <- .predict_params_gamlss(gamlssModel, newdata = sub_df, data = fit_data)$sigma
+    sig_response <- .predict_params_gamlss(gamlssModel, newdata = sub_df, data = fit_data,
+                                           datafree = datafree)$sigma
 
     #save as df with x_var
     sig_df <- data.frame("sigma" = sig_response)
@@ -839,7 +865,9 @@ sigma_values.gamlss2 <- function(gamlssModel,
                                  sim_grid_list,
                                  x_var,
                                  fit_data = NULL,
-                                 average_over = FALSE){
+                                 average_over = FALSE,
+                                 datafree = TRUE){
+  # `datafree` doesn't apply: gamlss2 always predicts with its own predict()
   #initialize empty list(s)
   sig_result_list <- list()
 
@@ -925,6 +953,11 @@ sigma_predict <- function(gamlssModel, sim_data_list, x_var, df = NULL, average_
 #' @param sim_grid_list optional argument that takes the output of [sim_grid()]. Can be useful when you're using
 #' many models fit on the same dataframe
 #' @param remove_cent_effect logical indicating whether to correct for the effect of a variable (such as study). Defaults to `FALSE`.
+#' @param datafree logical. `TRUE` (default) rebuilds the model's parameters from its stored
+#' coefficients whenever possible, using `data` for prediction only when it can't.
+#' `FALSE` always predicts with [gamlss::predictAll()] on `data` (refused for models with a 
+#' `pvc(x, by = z)` term with numeric `z`, which `predictAll()` mis-centres, and for sanitized models). 
+#' Has no effect on gamlss2 fits.
 #' @param ... additional arguments (also accepts the deprecated names `df`, `range_var`,
 #' `desiredCentiles`, `sim_data_list`)
 #'
@@ -948,6 +981,7 @@ pheno_at_centiles <- function(gamlssModel, data,
                              average_over = FALSE,
                              sim_grid_list = NULL,
                              remove_cent_effect = NULL,
+                             datafree = TRUE,
                              ...){
   # --- backwards compatibility for renamed arguments ---
   dots <- list(...)
@@ -986,7 +1020,8 @@ pheno_at_centiles <- function(gamlssModel, data,
                                x_var = x_var,
                                centiles = centiles,
                                fit_data = data,
-                               average_over = average_over)
+                               average_over = average_over,
+                               datafree = datafree)
 
   # extract centiles and concatenate into single dataframe
   select_centile_dfs <- grep("^fanCentiles_", names(pred_list), value = TRUE)

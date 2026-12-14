@@ -12,7 +12,9 @@ compare_scores(
   cent_to_check = c(0.01, 0.05, 0.25, 0.5, 0.75, 0.95, 0.99),
   tol = 1e-06,
   fit_data1 = NULL,
-  fit_data2 = NULL
+  fit_data2 = NULL,
+  datafree1 = TRUE,
+  datafree2 = TRUE
 )
 }
 \arguments{
@@ -30,8 +32,13 @@ between 0 and 1. Only used with \code{sim_grid_list}.}
 
 \item{tol}{tolerance for both comparisons, in z units}
 
-\item{fit_data1, fit_data2}{the fitting data for each model. If \code{NULL}(default)
-that model is predicted data-free.}
+\item{fit_data1, fit_data2}{the fitting data for each model. Required if model
+can't be rebuilt data-free or if  \code{datafree1}/\code{datafree2 = FALSE}}
+
+\item{datafree1, datafree2}{logical, per model. \code{TRUE} (default) rebuilds that model from its
+stored coefficients whenever possible; \code{FALSE} always predicts it with \code{\link[gamlss:predict.gamlss]{gamlss::predictAll()}} on
+its \code{fit_data1}/\code{fit_data2}, e.g. to validate a sanitized model against gamlss's
+own predictions.}
 }
 \value{
 invisibly, a list with the components the call produced: \code{z_diffs}, a
@@ -51,15 +58,16 @@ out-of-sample observations (i.e. new batches).
 is passed as \code{gamlssModel1} vs \code{gamlssModel2}.
 }
 \examples{
-#compare regular and datafree prediction path
 iris_model <- gamlss(formula = Sepal.Width ~ Sepal.Length + Species, sigma.formula = ~ Sepal.Length, data=iris)
 sim_df_list <- sim_grid(iris, "Sepal.Length", "Species")
-
-compare_scores(iris_model, iris_model, data=iris, sim_grid_list=sim_df_list, fit_data1=iris, fit_data2=NULL)
 
 #compare regular model object and 'sanitized' model object
 clean_mod <- sanitize_gamlss(iris_model)
 compare_scores(iris_model, clean_mod, data=iris, sim_grid_list=sim_df_list)
+
+#validate the sanitized model against gamlss's own predictAll() on the original
+compare_scores(iris_model, clean_mod, data=iris, sim_grid_list=sim_df_list,
+               fit_data1=iris, datafree1=FALSE)
 
 #compare two different models of the same outcome var
 iris_model2 <- gamlss(formula = Sepal.Width ~ Sepal.Length + Petal.Width + random(Species), sigma.formula = ~ Sepal.Length, data=iris)

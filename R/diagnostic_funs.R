@@ -19,7 +19,8 @@
 #'
 #' @param gamlssModel gamlss model object. Optional if `centiles` are supplied.
 #' @param data dataframe to assess. Optional if `centiles` are supplied as a vector and
-#' neither `group` nor `interval_var` is used.
+#' neither `group` nor `interval_var` is used. Assumes `data` used to train the model (see
+#' `datafree` param below)
 #' @param plot whether to plot results (`TRUE`, default) or output as a tibble (`FALSE`)
 #' @param group (optional) name(s) of grouping column(s). Supply several (e.g. `c("Study", "Sex")`)
 #' to summarise each combination of their levels; the plot then has one panel per combination.
@@ -47,6 +48,9 @@
 #'     more heavily. Adds `ad_A2` (the A² statistic) and `ad_p` columns.
 #'   * `"both"`: both tests.
 #'   * `NULL`: no test.
+#' @param datafree logical, passed to [score_centiles()]: `TRUE` (default) rebuilds the model from
+#' its stored coefficients whenever possible; `FALSE` always scores with [gamlss::predictAll()] on
+#' `data`. Only applies when scoring from `gamlssModel`.
 #'
 #' See Details.
 #'
@@ -116,7 +120,8 @@
 #' @export
 centile_coverage <- function(gamlssModel = NULL, data = NULL, plot=TRUE, group = NULL,
                              interval_var = NULL, centiles = NULL, batch_term = NULL,
-                             ref_data = NULL, min_ref = 5, test = "ks", ...) {
+                             ref_data = NULL, min_ref = 5, test = "ks",
+                             datafree = TRUE, ...) {
   if (!is.null(test)) {
     if (!(is.character(test) && length(test) == 1 && test %in% c("ks", "ad", "both"))) {
       stop("`test` must be NULL, \"ks\", \"ad\", or \"both\".")
@@ -140,8 +145,10 @@ centile_coverage <- function(gamlssModel = NULL, data = NULL, plot=TRUE, group =
   if (!is.null(centiles) && !missing(min_ref)) {
     stop("`min_ref` only applies when scoring from `gamlssModel`; `centiles` are already scored.")
   }
-  #`...` only feeds cut_interval(). Without interval_var it would silently swallow any
-  #unmatched argument - including one this version doesn't have yet - so say so instead.
+  if (!is.null(centiles) && !missing(datafree)) {
+    stop("`datafree` only applies when scoring from `gamlssModel`; `centiles` are already scored.")
+  }
+  #unmatched argument
   if (is.null(interval_var) && ...length() > 0) {
     nms <- names(list(...))
     if (is.null(nms)) nms <- rep("", ...length())
@@ -150,13 +157,16 @@ centile_coverage <- function(gamlssModel = NULL, data = NULL, plot=TRUE, group =
          ". `...` is only passed to ggplot2::cut_interval(), and only when `interval_var` is supplied.")
   }
 
-  df <- data  #internal alias; the summary below is built from `df`
+  df <- data
+  fit_data <- if (isTRUE(datafree)) NULL else df
 
   if (is.null(centiles)) {
     # Predict centiles for original data
     stopifnot("`data` is required to score centiles from `gamlssModel`" = !is.null(df))
-    df$centile <- score_centiles(gamlssModel, df, batch_term = batch_term,
-                                 ref_data = ref_data, min_ref = min_ref)
+    df$centile <- score_centiles(gamlssModel, df, fit_data = fit_data,
+                                 batch_term = batch_term,
+                                 ref_data = ref_data, min_ref = min_ref,
+                                 datafree = datafree)
   } else {
     # Accept score_centiles(standardize=TRUE) output, a column name, or a bare vector
     if (is.data.frame(centiles)) {
@@ -228,7 +238,7 @@ centile_coverage <- function(gamlssModel = NULL, data = NULL, plot=TRUE, group =
       "90%" = round(sum(centile <= 0.90) / n(), digits = 3),
       "95%" = round(sum(centile <= 0.95) / n(), digits = 3),
       "99%" = round(sum(centile <= 0.99) / n(), digits = 3),
-      .groups = "drop" # To avoid grouped output
+      .groups = "drop"
     )
 
   if (ks) sum_df <- .add_gof(sum_df, df, group_vars, .ks_unif, "ks_D", "ks_p")
@@ -541,11 +551,14 @@ wp.taki<-function (object = NULL, xvar = NULL, resid = NULL, n.inter = 4,
 #' @keywords internal
 #' @noRd
 .centile_z_diff <- function(gamlssModel1, gamlssModel2, newdata, cent_to_check,
-                            cent_nms, fit_data1, fit_data2, label) {
+                            cent_nms, fit_data1, fit_data2, label,
+                            datafree1 = TRUE, datafree2 = TRUE) {
 
-  # response-scale parameters (data-free by default; fit_data forces predictAll)
-  par1 <- .predict_params_gamlss(gamlssModel1, newdata = newdata, data = fit_data1)
-  par2 <- .predict_params_gamlss(gamlssModel2, newdata = newdata, data = fit_data2)
+  # response-scale parameters (rebuilt by default; datafree = FALSE forces predictAll)
+  par1 <- .predict_params_gamlss(gamlssModel1, newdata = newdata, data = fit_data1,
+                                 datafree = datafree1)
+  par2 <- .predict_params_gamlss(gamlssModel2, newdata = newdata, data = fit_data2,
+                                 datafree = datafree2)
   n1   <- length(gamlssModel1$parameters)
   n2   <- length(gamlssModel2$parameters)
   fam1 <- gamlssModel1$family[1]
@@ -593,8 +606,12 @@ wp.taki<-function (object = NULL, xvar = NULL, resid = NULL, n.inter = 4,
 #' @param cent_to_check centiles at which to compare predicted values, as values
 #' between 0 and 1. Only used with `sim_grid_list`.
 #' @param tol tolerance for both comparisons, in z units
-#' @param fit_data1,fit_data2 the fitting data for each model. If `NULL`(default)
-#' that model is predicted data-free.
+#' @param fit_data1,fit_data2 the fitting data for each model. Required if model 
+#' can't be rebuilt data-free or if  `datafree1`/`datafree2 = FALSE`
+#' @param datafree1,datafree2 logical, per model. `TRUE` (default) rebuilds that model from its
+#' stored coefficients whenever possible; `FALSE` always predicts it with [gamlss::predictAll()] on
+#' its `fit_data1`/`fit_data2`, e.g. to validate a sanitized model against gamlss's
+#' own predictions.
 #'
 #' @returns invisibly, a list with the components the call produced: `z_diffs`, a
 #' named numeric of the `max` and `mean` absolute z-score difference; and
@@ -608,15 +625,16 @@ wp.taki<-function (object = NULL, xvar = NULL, resid = NULL, n.inter = 4,
 #' @seealso [sanitize_gamlss()], [score_centiles()], [sim_grid()]
 #'
 #' @examples
-#' #compare regular and datafree prediction path
 #' iris_model <- gamlss(formula = Sepal.Width ~ Sepal.Length + Species, sigma.formula = ~ Sepal.Length, data=iris)
 #' sim_df_list <- sim_grid(iris, "Sepal.Length", "Species")
-#'
-#' compare_scores(iris_model, iris_model, data=iris, sim_grid_list=sim_df_list, fit_data1=iris, fit_data2=NULL)
 #'
 #' #compare regular model object and 'sanitized' model object
 #' clean_mod <- sanitize_gamlss(iris_model)
 #' compare_scores(iris_model, clean_mod, data=iris, sim_grid_list=sim_df_list)
+#'
+#' #validate the sanitized model against gamlss's own predictAll() on the original
+#' compare_scores(iris_model, clean_mod, data=iris, sim_grid_list=sim_df_list,
+#'                fit_data1=iris, datafree1=FALSE)
 #'
 #' #compare two different models of the same outcome var
 #' iris_model2 <- gamlss(formula = Sepal.Width ~ Sepal.Length + Petal.Width + random(Species), sigma.formula = ~ Sepal.Length, data=iris)
@@ -631,7 +649,9 @@ compare_scores <- function(gamlssModel1,
                                              0.75, 0.95, 0.99),
                            tol = 1e-6,
                            fit_data1 = NULL,
-                           fit_data2 = NULL){
+                           fit_data2 = NULL,
+                           datafree1 = TRUE,
+                           datafree2 = TRUE){
 
   stopifnot(inherits(gamlssModel1, "gamlss"), inherits(gamlssModel2, "gamlss"))
 
@@ -650,8 +670,10 @@ compare_scores <- function(gamlssModel1,
 
   #compare z-scores
   if (!is.null(data)){
-    std1 <- score_centiles(gamlssModel1, data, fit_data = fit_data1, standardize = TRUE)$std_score
-    std2 <- score_centiles(gamlssModel2, data, fit_data = fit_data2, standardize = TRUE)$std_score
+    std1 <- score_centiles(gamlssModel1, data, fit_data = fit_data1, standardize = TRUE,
+                           datafree = datafree1)$std_score
+    std2 <- score_centiles(gamlssModel2, data, fit_data = fit_data2, standardize = TRUE,
+                           datafree = datafree2)$std_score
 
     stopifnot(length(std1) == length(std2))
 
@@ -680,7 +702,8 @@ compare_scores <- function(gamlssModel1,
       cent_res[[factor_level]] <- .centile_z_diff(
         gamlssModel1, gamlssModel2, sim_grid_list[[factor_level]],
         cent_to_check, cent_nms, fit_data1, fit_data2,
-        label = paste0("level '", factor_level, "' of sim_grid_list"))
+        label = paste0("level '", factor_level, "' of sim_grid_list"),
+        datafree1 = datafree1, datafree2 = datafree2)
     }
     out$centile_diffs <- cent_res
 

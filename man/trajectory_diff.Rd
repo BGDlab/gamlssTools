@@ -36,9 +36,9 @@ model contains a non-reconstructable smoother). Can be left \code{NULL} for full
 \item{factor_var_levels}{(optional) specify the order for factor levels. E.g., \code{factor_var_levels = c("A", "B")}
 would calculate the difference A - B. Required (or inferred from \code{names(sim_data_list)}) when \code{df} is \code{NULL}.}
 
-\item{datafree}{logical; \code{TRUE} (default) predicts the trajectories WITHOUT the original data
-(reconstructed from stored coefficients / \code{pb()}/\code{pvc()} smooths / \code{random()} effects), \code{FALSE} uses \code{df}
-as the fitted data via \code{\link[gamlss:predict.gamlss]{gamlss::predictAll()}}.}
+\item{datafree}{logical; \code{TRUE} (default) predicts the trajectories WITHOUT the original data,
+falling back to \code{df} as the fitting data only when the model can't be rebuilt. \code{FALSE} predicts with
+\code{\link[gamlss:predict.gamlss]{gamlss::predictAll()}} on \code{df}.}
 
 \item{...}{additional arguments passed to \code{sim_grid()} (e.g. \code{special_term})}
 }
