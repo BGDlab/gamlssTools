@@ -6,19 +6,6 @@
 
 skip_if_not_installed("gamlss")
 
-sim_pvc <- function(n = 400, seed = 1) {
-  set.seed(seed)
-  d <- data.frame(x = runif(n, 0, 10), z = rnorm(n, 5, 2),
-                  g = factor(sample(c("a", "b", "c"), n, TRUE)))
-  d$y <- exp(0.5 + 0.1 * sin(d$x) * d$z + 0.1 * as.numeric(d$g) + rnorm(n, 0, 0.1))
-  d
-}
-
-fit_pvc <- function(formula, sigma.formula = ~1, d) {
-  suppressWarnings(gamlss::gamlss(formula, sigma.formula = sigma.formula, data = d,
-                                  family = "GA", trace = FALSE))
-}
-
 expect_matches_fit <- function(m, data = NULL, d) {
   m2 <- .pvc_fill_by_means(m, data)
   for (p in m$parameters)

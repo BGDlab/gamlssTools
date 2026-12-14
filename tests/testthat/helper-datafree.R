@@ -57,3 +57,18 @@ fit_lp <- function(m, p) {
   if (!is.null(S)) lp <- lp + rowSums(S)
   unname(lp)
 }
+
+# A dataset and GA fit for the pvc() tests: x is the smoothing covariate, z a
+# numeric and g a factor candidate for pvc(by = ).
+sim_pvc <- function(n = 400, seed = 1) {
+  set.seed(seed)
+  d <- data.frame(x = runif(n, 0, 10), z = rnorm(n, 5, 2),
+                  g = factor(sample(c("a", "b", "c"), n, TRUE)))
+  d$y <- exp(0.5 + 0.1 * sin(d$x) * d$z + 0.1 * as.numeric(d$g) + rnorm(n, 0, 0.1))
+  d
+}
+
+fit_pvc <- function(formula, sigma.formula = ~1, d) {
+  suppressWarnings(gamlss::gamlss(formula, sigma.formula = sigma.formula, data = d,
+                                  family = "GA", trace = FALSE))
+}
