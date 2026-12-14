@@ -395,19 +395,114 @@
 # (sanitize_gamlss() refuses these too, so a sanitized model always passes.)
 #' @keywords internal
 #' @noRd
-.predictAll_nodata_gamlss <- function(object, newdata, drop.term = NULL) {
+.predictAll_nodata_gamlss <- function(object, newdata, drop.term = NULL,
+                                      type = c("response", "link")) {
+  type <- match.arg(type)
   if (!isTRUE(object$converged))
     stop("the model did not converge, so the smoother coefficients stored in it may not ",
          "match its fitted values and can't be rebuilt reliably. Refit with more cycles ",
          "(e.g. a higher `n.cyc` in gamlss.control()).", call. = FALSE)
-  params <- object$parameters                       
+  params <- object$parameters
   out <- lapply(params, function(p) {
     lp <- .lp_nodata_gamlss(object, p, newdata, drop.term = drop.term)
+    if (type == "link") return(lp)
     linkinv <- .linkinv_gamlss(object[[paste0(p, ".link")]])
     linkinv(lp)
   })
   names(out) <- params
   out
+}
+
+# ---- internal: why a fit can't be predicted without its data -----------------
+# The error message for a model .datafree_eligible_gamlss() rejects: offsets,
+# then unknown numeric pvc() by-means, then a generic message.
+#' @keywords internal
+#' @noRd
+.datafree_ineligible_msg <- function(object, drop.term = NULL) {
+  offs <- .offset_labels(object)
+  if (length(offs))
+    return(paste0("Model contains offset() term(s), which data-free prediction does ",
+                  "not support: ", paste(offs, collapse = "; "), ". Supply the ",
+                  "original fitting data (e.g. `fit_data`)"))
+  miss <- .pvc_missing_by_mean(object, drop.term = drop.term)
+  if (length(miss))
+    return(paste0("The training mean of the `by` variable is not stored for: ",
+                  paste(miss, collapse = "; "), ". Supply the original fitting data ",
+                  "(e.g. `fit_data`), include the by variable as a linear term, or ",
+                  "sanitize_gamlss() the model with `fit_data`."))
+  paste0("Model contains a term that can't be reconstructed without the original ",
+         "data. Supply the original fitting data (e.g. `fit_data`)")
+}
+
+#' Predict a gamlss model's parameters without its fitting data
+#'
+#' Rebuilds every distribution parameter of a \link[gamlss]{gamlss} fit on
+#' `newdata` from the coefficients stored in the model, without the data it was
+#' fitted on. Works on models reduced by [sanitize_gamlss()]. Optionally drops
+#' one term, e.g. a batch variable, from every parameter.
+#'
+#' @details
+#' Parametric terms are rebuilt from `coef()` and `model.matrix()`, `pb()` and
+#' `pvc()` smooths from their B-spline coefficients, and `random()` effects
+#' from their stored per-level estimates. A model with any other smoother
+#' (`cs()`, `ps()`, `ga()`, `s()`, ...), an `offset()`, a data-dependent
+#' parametric term (`poly()`, `ns()`, ...) or a smooth of a transformed
+#' covariate is refused: unlike the centile functions, `predict_params()`
+#' never falls back to [gamlss::predictAll()], which mis-centres
+#' `pvc(x, by = <numeric>)` terms.
+#'
+#' With `drop.term`, every term involving that variable is removed: a
+#' `random()` effect is set to the population value (0), and a fixed factor is
+#' set to its reference (first) level, which zeroes its columns under the
+#' default treatment contrasts. Levels of `drop.term` in `newdata` need not have
+#' been seen in the fit.
+#'
+#' `pb()` and `pvc()` smooths do not extrapolate: outside the (1%-padded)
+#' fitted range of their covariate they decay towards zero, with a warning
+#' (switch off with `options(gamlssTools.range_check = FALSE)`).
+#'
+#' @param gamlssModel a converged \link[gamlss]{gamlss} model
+#' @param newdata data frame containing every covariate of the model (except
+#'   `drop.term`)
+#' @param drop.term (optional) name of a variable whose terms are dropped from
+#'   every parameter, e.g. a batch (site) variable
+#' @param type `"link"` (default) for link-scale linear predictors, or
+#'   `"response"` for parameters on their natural scale, as returned by
+#'   `predictAll(type = "response")`
+#' @param fit_data (optional) the data the model was fitted on. Only used to
+#'   recover the training mean of a numeric `pvc()` `by` variable, which is
+#'   already stored in models sanitized with `fit_data`.
+#'
+#' @returns a data frame with one column per distribution parameter (`mu`,
+#'   `sigma`, ...) and one row per row of `newdata`
+#'
+#' @examples
+#' m <- gamlss::gamlss(Sepal.Length ~ pb(Sepal.Width) + random(Species),
+#'                     sigma.formula = ~ Sepal.Width, data = iris, trace = FALSE)
+#' head(predict_params(m, iris))
+#' # without the Species effect, on the response scale
+#' head(predict_params(m, iris, drop.term = "Species", type = "response"))
+#'
+#' @export
+predict_params <- function(gamlssModel, newdata, drop.term = NULL,
+                           type = c("link", "response"), fit_data = NULL) {
+  type <- match.arg(type)
+  if (!inherits(gamlssModel, "gamlss") || inherits(gamlssModel, "gamlss2"))
+    stop("`gamlssModel` must be a gamlss (not gamlss2) model", call. = FALSE)
+  stopifnot("`drop.term` must be NULL or a single variable name" =
+              is.null(drop.term) || (is.character(drop.term) && length(drop.term) == 1))
+  newdata  <- .as_plain_df(newdata)
+  fit_data <- .as_plain_df(fit_data)
+
+  # with the fitting data in hand, record any pvc(by = <numeric>) training means
+  if (!is.null(fit_data) && length(.numeric_pvc_labels(gamlssModel)))
+    gamlssModel <- .pvc_fill_by_means(gamlssModel, fit_data)
+  if (!.datafree_eligible_gamlss(gamlssModel, drop.term = drop.term))
+    stop(.datafree_ineligible_msg(gamlssModel, drop.term = drop.term), call. = FALSE)
+
+  out <- .predictAll_nodata_gamlss(gamlssModel, newdata, drop.term = drop.term,
+                                   type = type)
+  as.data.frame(out, row.names = NULL)
 }
 
 # ---- internal: dispatcher used by the centile/scoring functions --------------
@@ -430,21 +525,8 @@
     return(.predictAll_nodata_gamlss(object, newdata, drop.term = drop.term))
   }
   # no data but can't be rebuilt: explain what's missing
-  if (is.null(data)) {
-    offs <- .offset_labels(object)
-    if (length(offs))
-      stop("Model contains offset() term(s), which data-free prediction does ",
-           "not support: ", paste(offs, collapse = "; "), ". Supply the ",
-           "original fitting data (e.g. `fit_data`)", call. = FALSE)
-    miss <- .pvc_missing_by_mean(object, drop.term = drop.term)
-    if (length(miss))
-      stop("The training mean of the `by` variable is not stored for: ",
-           paste(miss, collapse = "; "), ". Supply the original fitting data ",
-           "(e.g. `fit_data`), include the by variable as a linear term, or ",
-           "sanitize_gamlss() the model with `fit_data`.", call. = FALSE)
-    stop("Model contains a term that can't be reconstructed without the original ",
-         "data. Supply the original fitting data (e.g. `fit_data`)")
-  }
+  if (is.null(data))
+    stop(.datafree_ineligible_msg(object, drop.term = drop.term), call. = FALSE)
   # data supplied, but predictAll() would mis-centre a pvc(by = <numeric>)
   if (length(.numeric_pvc_labels(object)))
     stop("Model is not eligible for data-free prediction, but predictAll() ",
