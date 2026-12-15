@@ -265,23 +265,29 @@
     stop("`newdata` is missing column(s) needed to predict ", p, ": ",
          paste(miss, collapse = ", "), call. = FALSE)
 
+  # parametric terms (or intercept only), keeping the fitted formula's intercept
+  # (y ~ 0 + z codes z with one column per level, not reference + contrasts)
+  has_int   <- attr(tt, "intercept") == 1
+  p_formula <- if (length(param_lab)) stats::reformulate(param_lab, intercept = has_int)
+               else if (has_int) ~1 else ~0
+
+  # drop.term in a parametric term: give it a placeholder value so the design
+  # matrix can be built (its columns are zeroed below, so the value never counts)
+  dropped_param <- !is.null(drop.term) &&
+    any(vapply(param_lab, function(l) drop.term %in% all.vars(str2lang(l)), logical(1)))
+  if (dropped_param && !drop.term %in% names(xlev)) newdata[[drop.term]] <- 0
+
   # factor covariates -> training levels
   for (fv in names(xlev)) {
     if (!is.null(drop.term) && fv == drop.term) {
-      # drop.term -> constant (ref level)
-      newdata[[fv]] <- factor(xlev[[fv]][1], levels = xlev[[fv]],
+      # drop.term -> placeholder level (its columns are zeroed below)
+      newdata[[fv]] <- factor(rep(xlev[[fv]][1], NROW(newdata)), levels = xlev[[fv]],
                               ordered = is.ordered(newdata[[fv]]))
     } else if (fv %in% names(newdata)) {
       newdata[[fv]] <- factor(newdata[[fv]], levels = xlev[[fv]],
                               ordered = is.ordered(newdata[[fv]]))
     }
   }
-  
-  # parametric terms (or intercept only), keeping the fitted formula's intercept
-  # (y ~ 0 + z codes z with one column per level, not reference + contrasts)
-  has_int   <- attr(tt, "intercept") == 1
-  p_formula <- if (length(param_lab)) stats::reformulate(param_lab, intercept = has_int)
-               else if (has_int) ~1 else ~0
   # keep rows with NA covars so output stays aligned with newdata
   mf  <- stats::model.frame(p_formula, newdata, na.action = stats::na.pass)
   # rebuild each factor with the coding it was FITTED with (see .contrasts_gamlss())
@@ -305,7 +311,14 @@
     stop("data-free rebuild of ", p, " produced design column(s) not in the fit: ",
          paste(absent, collapse = ", "), ". Supply the fitting data (e.g. `fit_data`).",
          call. = FALSE)
-  #column in coef() with NA is aliased -> zero 
+  # drop.term: zero every column of every term that involves it, whatever the
+  # contrasts (a contr.sum or no-intercept factor is NOT zero at its first level)
+  if (dropped_param) {
+    p_lab <- attr(stats::terms(p_formula), "term.labels")
+    hit   <- which(vapply(p_lab, function(l) drop.term %in% all.vars(str2lang(l)), logical(1)))
+    Xp[, attr(Xp, "assign") %in% hit] <- 0
+  }
+  #column in coef() with NA is aliased -> zero
   bp  <- .zap_aliased(cf[colnames(Xp)])
   lp  <- as.numeric(Xp %*% bp) # parametric linear predictor
   
@@ -390,9 +403,11 @@
 # Returns a named list (mu, sigma, nu, tau) of response-scale fitted
 # parameters on `newdata`. Shape matches 
 # predictAll(object, newdata, type = "response")
-# Refuses a model gamlss reports as not converged: its stored smoother
-# coefficients needn't match fitted(), so a rebuild from them can be badly off.
-# (sanitize_gamlss() refuses these too, so a sanitized model always passes.)
+# Refuses every model gamlss reports as not converged, parametric-only fits
+# included: by policy nothing is predicted from an unconverged fit. (For
+# smoothers there is a second reason: their stored coefficients needn't match
+# fitted(), so a rebuild can be badly off.) sanitize_gamlss() refuses these too,
+# so a sanitized model always passes.
 #' @keywords internal
 #' @noRd
 .predictAll_nodata_gamlss <- function(object, newdata, drop.term = NULL,
@@ -452,10 +467,14 @@
 #' `pvc(x, by = <numeric>)` terms.
 #'
 #' With `drop.term`, every term involving that variable is removed: a
-#' `random()` effect is set to the population value (0), and a fixed factor is
-#' set to its reference (first) level, which zeroes its columns under the
-#' default treatment contrasts. Levels of `drop.term` in `newdata` need not have
-#' been seen in the fit.
+#' `random()` effect is set to the population value (0), every design column of
+#' a parametric term that involves it (a factor main effect, a numeric
+#' covariate, an interaction) is set to zero whatever contrasts it was fitted
+#' with, and a `pb()`/`pvc()` smooth of it is left out. Under the default
+#' treatment contrasts this equals predicting at the factor's reference level;
+#' under other codings (e.g. `contr.sum`, or `~ 0 + batch`) it removes the
+#' factor's whole contribution, including any intercept it absorbs. The column
+#' need not be in `newdata`, and its levels need not have been seen in the fit.
 #'
 #' `pb()` and `pvc()` smooths do not extrapolate: outside the (1%-padded)
 #' fitted range of their covariate they decay towards zero, with a warning

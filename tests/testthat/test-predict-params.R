@@ -91,3 +91,50 @@ test_that("bad arguments are refused", {
   expect_error(predict_params(fx$m, fx$d, type = "terms"))
   expect_error(predict_params(lm(Pheno ~ Age, fx$d), fx$d), "gamlss")
 })
+
+# drop.term must remove a fixed factor's whole contribution, whatever its coding
+sim_batch_fixed <- function(n = 300, seed = 1) {
+  set.seed(seed)
+  d <- data.frame(Age = runif(n, 1, 20), Study = factor(rep(c("A", "B", "C"), each = n / 3)),
+                  Scanner = rnorm(n))
+  d$Pheno <- 5 + log(d$Age) + c(A = 0, B = 1, C = 2)[as.character(d$Study)] +
+    0.3 * d$Scanner + rnorm(n, 0, 0.5)
+  d
+}
+
+test_that("drop.term zeroes a contr.sum factor (not its first level)", {
+  d <- sim_batch_fixed()
+  contrasts(d$Study) <- contr.sum(3)
+  m <- gamlss::gamlss(Pheno ~ Age + Study, data = d, trace = FALSE)
+  nd <- data.frame(Age = c(0, 1), Study = c("A", "C"))
+  drop <- predict_params(m, nd, drop.term = "Study")
+  b <- coef(m, "mu")
+  expect_equal(drop$mu, unname(b["(Intercept)"] + b["Age"] * nd$Age))
+})
+
+test_that("drop.term on a no-intercept factor removes every level's intercept", {
+  d <- sim_batch_fixed()
+  m <- gamlss::gamlss(Pheno ~ 0 + Study + Age, data = d, trace = FALSE)
+  nd <- data.frame(Age = c(2, 3), Study = c("B", "C"))
+  drop <- predict_params(m, nd, drop.term = "Study")
+  expect_equal(drop$mu, unname(coef(m, "mu")["Age"] * nd$Age))
+})
+
+test_that("a numeric drop.term is removed, present in newdata or not", {
+  d <- sim_batch_fixed()
+  m <- gamlss::gamlss(Pheno ~ Age + Scanner, data = d, trace = FALSE)
+  nd <- d[1:5, ]
+  b <- coef(m, "mu")
+  want <- unname(b["(Intercept)"] + b["Age"] * nd$Age)
+  expect_equal(predict_params(m, nd, drop.term = "Scanner")$mu, want)
+  expect_equal(predict_params(m, nd[, c("Age", "Pheno")], drop.term = "Scanner")$mu, want)
+})
+
+test_that("drop.term removes an interaction involving it", {
+  d <- sim_batch_fixed()
+  m <- gamlss::gamlss(Pheno ~ Age * Scanner, data = d, trace = FALSE)
+  nd <- d[1:5, ]
+  b <- coef(m, "mu")
+  expect_equal(predict_params(m, nd, drop.term = "Scanner")$mu,
+               unname(b["(Intercept)"] + b["Age"] * nd$Age))
+})

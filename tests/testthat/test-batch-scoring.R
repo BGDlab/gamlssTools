@@ -188,8 +188,7 @@ test_that("a multi-parameter family (BCCG) flows through the batch path", {
 # ---- gamlss2 ----------------------------------------------------------------
 
 test_that("score_centiles.gamlss2 handles mixed known and unknown levels", {
-  skip_if_not_installed("gamlss2")
-  skip_if_no_charts_dev()
+  skip_if_no_charts_gamlss2()
 
   s <- batch_data()
   m2 <- batch_model2()
@@ -304,8 +303,7 @@ test_that("min_ref counts reference rows, not batch rows, when ref_data is given
 })
 
 test_that("score_centiles.gamlss2 honours min_ref too", {
-  skip_if_not_installed("gamlss2")
-  skip_if_no_charts_dev()
+  skip_if_no_charts_gamlss2()
 
   s <- batch_data()
   m2 <- batch_model2()

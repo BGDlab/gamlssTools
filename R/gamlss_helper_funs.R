@@ -17,12 +17,15 @@
 #'     gamlss2 fits;
 #'   * call [bootstrap_gamlss()] on a `gamlss2` model, which refits with `gamlss2()`.
 #'
-#' [gamlss2charts](https://github.com/andy1764/gamlss2charts/tree/dev) is required only to
-#' pass `batch_term` to [score_centiles()], which estimates and removes the
-#' offsets of unseen batch levels via `gamlss2charts::predict_score()`. This requires
-#' the **dev** branch of gamlss2charts specifically: the released (master) branch's
-#' `predict_score()` lacks the `traindata` argument and the data-free / random-effect
-#' handling that [score_centiles()] relies on.
+#' [gamlss2charts](https://github.com/megardn/gamlss2charts) is required only to
+#' pass `batch_term` to [score_centiles()] (and so to [centile_coverage()]), which
+#' estimates and removes the offsets of unseen batch levels via
+#' `gamlss2charts::predict_score()`. For gamlss fits this needs the
+#' `predict_score()` list method with `which.params` and `scale`, from the
+#' megardn/gamlss2charts@8ce3166 build, plus gamlss2: the batch effect is dropped
+#' with [predict_params()] and re-estimated from the rebuilt parameters, so
+#' sanitized models need no fitting data. Models that can't be rebuilt without data
+#' use `predict_score()`'s gamlss method with `fit_data` instead.
 #'
 #' [goftest](https://CRAN.R-project.org/package=goftest) is required only for the
 #' Anderson-Darling test in [centile_coverage()] (`test = "ad"` or `"both"`). It is on CRAN:
@@ -31,7 +34,7 @@
 #' Neither gamlss2 nor gamlss2charts is on CRAN, so both are listed under `Remotes:` and install with:
 #' ```
 #' remotes::install_github("gamlss-dev/gamlss2")
-#' remotes::install_github("andy1764/gamlss2charts@dev")
+#' remotes::install_github("megardn/gamlss2charts@8ce31665a4fe8ffcdd7fd4686ace96c626dbbf31")
 #' ```
 #'
 #' Functions that need a suggested package check for it first and fail with an
@@ -72,7 +75,7 @@ NULL
 #' @keywords internal
 #' @noRd
 .require_gamlss2charts <- function(what) {
-  .require_pkg("gamlss2charts", what, remote = "andy1764/gamlss2charts@dev")
+  .require_pkg("gamlss2charts", what, remote = "megardn/gamlss2charts@8ce31665a4fe8ffcdd7fd4686ace96c626dbbf31")
 }
 
 # ---- internal: plain-data.frame semantics for a user-supplied frame ---------
@@ -502,6 +505,21 @@ list_predictors.gamlss2 <- function(gamlssModel, moment=c("all", "mu", "sigma", 
   #each rhs element is an unevaluated call, not a vector of terms, so pull the
   #variable names out of it. Intercept-only moments give character(0).
   return(.formula_vars(rhs[[i]]))
+}
+
+# ---- internal: the response column's name ------------------------------------
+# gamlssTools needs the response to be a plain column (y ~ ...). A transformed
+# response (log(y) ~ ...) is not supported: fail here, with a clear message,
+# rather than deep inside a data.frame lookup.
+#' @keywords internal
+#' @noRd
+.response_name <- function(gamlssModel) {
+  lhs <- if (inherits(gamlssModel, "gamlss2")) gamlssModel$formula[[2]] else gamlssModel$mu.terms[[2]]
+  if (!is.name(lhs))
+    stop("the model's response is `", paste(deparse(lhs), collapse = " "), "`, but gamlssTools ",
+         "only supports an untransformed response column (e.g. `y ~ ...`). Store the ",
+         "transformed response as its own column and refit.", call. = FALSE)
+  as.character(lhs)
 }
 
 #' Get y

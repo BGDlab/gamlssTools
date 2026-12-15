@@ -76,9 +76,10 @@ test_that("drop.term on a pvc() by variable removes that term", {
   lp_full <- .lp_nodata_gamlss(m, "mu", d)
   lp_drop <- .lp_nodata_gamlss(m, "mu", d, drop.term = "z")
   pvc_col <- m$mu.s[, 1]
-  # dropping z removes the pvc term (numeric parametric terms are left alone,
-  # as for pb())
-  expect_equal(lp_full - lp_drop, unname(pvc_col), tolerance = 1e-12)
+  # dropping z removes every term involving it: the pvc term and the parametric
+  # z term (as a pb(z) would be dropped whole)
+  expect_equal(lp_full - lp_drop, unname(pvc_col + coef(m, "mu")[["z"]] * d$z),
+               tolerance = 1e-12)
 })
 
 # sanitize_gamlss() on pvc() models is tested in test-sanitize.R

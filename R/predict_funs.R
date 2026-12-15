@@ -358,23 +358,121 @@ centile_predict <- function(gamlssModel,
 }
 
 # ---- internal: levels of a batch variable seen during fitting ----------------
-# Works for both parametric factors and those fit as random effects
+# Works for both parametric factors and those fit as random(<term>) effects
 #' @keywords internal
 #' @noRd
 .known_levels_gamlss <- function(object, term) {
   known <- character()
   for (p in object$parameters) {
     known <- union(known, object[[paste0(p, ".xlevels")]][[term]])
-    
     sm <- colnames(object[[paste0(p, ".s")]])
-    if (is.null(sm)) next
-    for (lab in sm[grepl("^random\\(", sm)]) {
-      if (!term %in% all.vars(str2lang(lab))) next
-      blup <- gamlss::getSmo(object, p, which = match(lab, sm))$coef
-      known <- union(known, names(blup))
-    }
+    for (i in which(vapply(sm, .is_random_batch, logical(1), batch = term)))
+      known <- union(known, names(gamlss::getSmo(object, p, which = i)$coef))
   }
   known
+}
+
+# ---- internal: is a term label exactly random(<batch>)? ----------------------
+#' @keywords internal
+#' @noRd
+.is_random_batch <- function(lab, batch) {
+  e <- tryCatch(str2lang(lab), error = function(err) NULL)
+  if (is.null(e) || !is.call(e) || !identical(e[[1]], as.name("random"))) return(FALSE)
+  mc <- tryCatch(match.call(gamlss::random, e), error = function(err) NULL)
+  !is.null(mc) && identical(mc$x, as.name(batch))
+}
+
+# ---- internal: the moments whose batch effect is re-estimated for a new batch -
+# Every moment whose formula contains `batch`. The adjustment in
+# gamlss2charts::predict_score() fits one intercept shift per moment, which
+# absorbs a dropped random(batch) effect or a fixed batch main effect, but not a
+# batch interaction or a smooth by batch, so those are refused.
+#' @keywords internal
+#' @noRd
+.batch_moments <- function(object, batch) {
+  out <- character(0)
+  for (p in object$parameters) {
+    fo <- object[[paste0(p, ".formula")]]
+    if (is.null(fo) || !batch %in% all.vars(fo)) next
+    labs <- attr(stats::terms(fo), "term.labels")
+    labs <- labs[vapply(labs, function(l) batch %in% all.vars(str2lang(l)), logical(1))]
+    bad  <- labs[!(labs == batch | vapply(labs, .is_random_batch, logical(1), batch = batch))]
+    if (length(bad))
+      stop(p, " has `", batch, "` in term(s) ", paste(bad, collapse = ", "),
+           ": only random(", batch, ") or a plain ", batch, " main effect can be ",
+           "re-estimated for a new level of `batch_term`", call. = FALSE)
+    out <- c(out, p)
+  }
+  if (!length(out)) stop("no parameter of the model contains `", batch, "`", call. = FALSE)
+  out
+}
+
+# ---- internal: model links must match gamlss2's for the family ---------------
+# predict_score()'s list method reads link-scale parameters with gamlss2's links
+# for the family, so they must be the links the model was fitted with.
+#' @keywords internal
+#' @noRd
+.check_links <- function(object) {
+  fam <- utils::getFromNamespace("complete_family", "gamlss2")(object$family[1])
+  for (p in object$parameters) {
+    if (!identical(object[[paste0(p, ".link")]], fam$links[[p]]))
+      stop(p, " link '", object[[paste0(p, ".link")]], "' differs from gamlss2's '",
+           fam$links[[p]], "' for ", object$family[1], ", so new levels of `batch_term` ",
+           "can't be scored from the rebuilt parameters", call. = FALSE)
+  }
+  invisible(TRUE)
+}
+
+# ---- internal: gamlss2charts with the predict_score() list method -----------
+#' @keywords internal
+#' @noRd
+.require_gamlss2charts_list <- function(what) {
+  .require_gamlss2charts(what)
+  .require_gamlss2(what)
+  f <- utils::getS3method("predict_score", "list", envir = asNamespace("gamlss2charts"),
+                          optional = TRUE)
+  if (is.null(f) || !all(c("which.params", "scale") %in% names(formals(f))))
+    stop(what, " needs gamlss2charts' predict_score() list method with `which.params` ",
+         "and `scale`, which the installed gamlss2charts (",
+         utils::packageVersion("gamlss2charts"), ") lacks. Install it with: ",
+         'remotes::install_github("megardn/gamlss2charts@8ce31665a4fe8ffcdd7fd4686ace96c626dbbf31")',
+         call. = FALSE)
+  invisible(TRUE)
+}
+
+# ---- internal: centiles for one new batch level ------------------------------
+# Data-free path: the batch effect is dropped from every parameter with
+# predict_params(drop.term = batch_term) and re-estimated by predict_score()'s
+# list method from the reference rows (all of the batch's rows when `batch_ref`
+# is NULL). Models that can't be rebuilt fall back to predict_score.gamlss()
+# with the fitting data.
+#' @keywords internal
+#' @noRd
+.score_new_batch_gamlss <- function(object, batch_data, batch_ref, batch_term,
+                                    fit_data, use_datafree, adj) {
+  if (use_datafree) {
+    params <- list(new = predict_params(object, batch_data, drop.term = batch_term,
+                                        fit_data = fit_data))
+    args <- list(newdata = batch_data, feat = .response_name(object),
+                 family = object$family[1], type = "cent", adjust = TRUE,
+                 which.params = adj, scale = "link")
+    if (!is.null(batch_ref)) {
+      params$ref   <- predict_params(object, batch_ref, drop.term = batch_term,
+                                     fit_data = fit_data)
+      args$refdata <- batch_ref
+    }
+    cent <- do.call(gamlss2charts::predict_score, c(list(params), args))
+  } else {
+    #predict_score() scores newdata only, in newdata order, whatever refdata holds
+    cent <- gamlss2charts::predict_score(object, newdata = batch_data,
+                                         refdata = batch_ref,
+                                         type = "cent", adjust = TRUE,
+                                         rm.term = batch_term,
+                                         traindata = fit_data)
+  }
+  stopifnot("predict_score() returned the wrong number of centiles" =
+              length(cent) == nrow(batch_data))
+  as.numeric(cent)
 }
 
 #' Score centiles for observations
@@ -418,8 +516,9 @@ centile_predict <- function(gamlssModel,
 #' to `FALSE` (see details).
 #'
 #' @section Optional dependency:
-#' `batch_term` requires the **dev** branch of the suggested package gamlss2charts,
-#' which supplies `predict_score()` (`remotes::install_github("andy1764/gamlss2charts@dev")`).
+#' `batch_term` requires the suggested packages gamlss2 and gamlss2charts, the
+#' latter with the `predict_score()` list method
+#' (`remotes::install_github("megardn/gamlss2charts@8ce31665a4fe8ffcdd7fd4686ace96c626dbbf31")`).
 #' Every other use of `score_centiles()` works without it.
 #' See [gamlssTools-optional].
 #' 
@@ -430,6 +529,15 @@ centile_predict <- function(gamlssModel,
 #' batch level, so the reference is the reference rows *of that batch*, and every new level must
 #' have some; a level with too few - fewer than `min_ref`, none at all included - scores `NA`.
 #' Rows supplied as an external `ref_data` dataframe are only used to fit offsets, not scored.
+#'
+#' @section New batch levels (gamlss fits):
+#' Each new level of `batch_term` is scored without the fitting data whenever the model
+#' can be rebuilt from its coefficients: [predict_params()] drops `batch_term` from every
+#' parameter, and `predict_score()` re-estimates one shift per parameter whose formula
+#' contains `batch_term` from that level's reference rows. So `batch_term` may enter only as
+#' `random(batch_term)` or a plain main effect; an interaction or a smooth by it is refused,
+#' as is a link that differs from gamlss2's for the family. A model that can't be rebuilt
+#' uses `predict_score()`'s gamlss method on `fit_data`, and stops without it.
 #'
 #' @returns either vector listing centiles for every datapoint OR dataframe with centiles and z-scores
 #'
@@ -469,7 +577,7 @@ score_centiles.gamlss <- function(gamlssModel, data, fit_data = NULL, standardiz
   fit_data <- .as_plain_df(fit_data)
   ref_data <- .as_plain_df(ref_data)
 
-  pheno <- gamlssModel$mu.terms[[2]]
+  pheno <- .response_name(gamlssModel)
 
   #subset df cols just to predictors from model
   predictor_list <- list_predictors(gamlssModel)
@@ -530,11 +638,34 @@ score_centiles.gamlss <- function(gamlssModel, data, fit_data = NULL, standardiz
       newData    <- subset(data[in_idx, , drop = FALSE], select = predictor_list)
       predict_me <- data[[pheno]][in_idx]
 
+      #route: rebuild data-free (predict_params() + predict_score() list method)
+      #whenever the model allows it, else predict_score.gamlss() on fit_data
+      m_df <- if (!is.null(fit_data) && length(.numeric_pvc_labels(gamlssModel)))
+        .pvc_fill_by_means(gamlssModel, fit_data) else gamlssModel
+      use_datafree <- !isFALSE(datafree) &&
+        .datafree_eligible_gamlss(m_df, drop.term = batch_term)
+      if (use_datafree) {
+        .require_gamlss2charts_list("scoring new levels of `batch_term`")
+        adj <- .batch_moments(gamlssModel, batch_term)
+        .check_links(gamlssModel)
+      } else {
+        if (is.null(fit_data))
+          stop(if (isFALSE(datafree))
+                 "`datafree = FALSE` scores new levels of `batch_term` with gamlss's own predict(), which needs the fitting data: supply `fit_data`."
+               else .datafree_ineligible_msg(m_df, drop.term = batch_term), call. = FALSE)
+        pvc <- .numeric_pvc_labels(gamlssModel)
+        if (length(pvc))
+          stop("new levels of `batch_term` can't be scored for this model: it can't be ",
+               "rebuilt from its coefficients, and gamlss's predict() mis-centres its ",
+               "pvc(x, by = <numeric>) term(s): ", paste(pvc, collapse = "; "), call. = FALSE)
+        adj <- NULL
+      }
+
       #score each new batch on its own
       for (batch in new_batches){
         b_idx      <- which(data[[batch_term]] == batch)
         batch_data <- data[b_idx, , drop = FALSE]   #keep response + predictors
-        
+
         #check min number of rows for offset calc.
         batch_ref <- .batch_ref_rows(ref, batch, batch_term)
         n_ref <- if (is.null(batch_ref)) nrow(batch_data) else nrow(batch_ref)
@@ -546,14 +677,8 @@ score_centiles.gamlss <- function(gamlssModel, data, fit_data = NULL, standardiz
                   call. = FALSE)
           cent <- rep(NA_real_, length(b_idx))
         } else {
-          #predict_score() scores newdata only, in newdata order, whatever refdata holds
-          cent <- gamlss2charts::predict_score(gamlssModel, newdata = batch_data,
-                                               refdata = batch_ref,
-                                               type = "cent", adjust = TRUE,
-                                               rm.term = batch_term,
-                                               traindata = fit_data)
-          stopifnot("predict_score() returned the wrong number of centiles" =
-                      length(cent) == length(b_idx))
+          cent <- .score_new_batch_gamlss(gamlssModel, batch_data, batch_ref, batch_term,
+                                          fit_data, use_datafree, adj)
         }
         oos_centiles <- c(oos_centiles, cent)
         oos_idx      <- c(oos_idx, b_idx)

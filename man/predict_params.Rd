@@ -50,10 +50,14 @@ never falls back to \code{\link[gamlss:predict.gamlss]{gamlss::predictAll()}}, w
 \verb{pvc(x, by = <numeric>)} terms.
 
 With \code{drop.term}, every term involving that variable is removed: a
-\code{random()} effect is set to the population value (0), and a fixed factor is
-set to its reference (first) level, which zeroes its columns under the
-default treatment contrasts. Levels of \code{drop.term} in \code{newdata} need not have
-been seen in the fit.
+\code{random()} effect is set to the population value (0), every design column of
+a parametric term that involves it (a factor main effect, a numeric
+covariate, an interaction) is set to zero whatever contrasts it was fitted
+with, and a \code{pb()}/\code{pvc()} smooth of it is left out. Under the default
+treatment contrasts this equals predicting at the factor's reference level;
+under other codings (e.g. \code{contr.sum}, or \code{~ 0 + batch}) it removes the
+factor's whole contribution, including any intercept it absorbs. The column
+need not be in \code{newdata}, and its levels need not have been seen in the fit.
 
 \code{pb()} and \code{pvc()} smooths do not extrapolate: outside the (1\%-padded)
 fitted range of their covariate they decay towards zero, with a warning

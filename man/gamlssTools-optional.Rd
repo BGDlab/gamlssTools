@@ -18,12 +18,15 @@ gamlss2 fits;
 \item call \code{\link[=bootstrap_gamlss]{bootstrap_gamlss()}} on a \code{gamlss2} model, which refits with \code{gamlss2()}.
 }
 
-\href{https://github.com/andy1764/gamlss2charts/tree/dev}{gamlss2charts} is required only to
-pass \code{batch_term} to \code{\link[=score_centiles]{score_centiles()}}, which estimates and removes the
-offsets of unseen batch levels via \code{gamlss2charts::predict_score()}. This requires
-the \strong{dev} branch of gamlss2charts specifically: the released (master) branch's
-\code{predict_score()} lacks the \code{traindata} argument and the data-free / random-effect
-handling that \code{\link[=score_centiles]{score_centiles()}} relies on.
+\href{https://github.com/megardn/gamlss2charts}{gamlss2charts} is required only to
+pass \code{batch_term} to \code{\link[=score_centiles]{score_centiles()}} (and so to \code{\link[=centile_coverage]{centile_coverage()}}), which
+estimates and removes the offsets of unseen batch levels via
+\code{gamlss2charts::predict_score()}. For gamlss fits this needs the
+\code{predict_score()} list method with \code{which.params} and \code{scale}, from the
+megardn/gamlss2charts@8ce3166 build, plus gamlss2: the batch effect is dropped
+with \code{\link[=predict_params]{predict_params()}} and re-estimated from the rebuilt parameters, so
+sanitized models need no fitting data. Models that can't be rebuilt without data
+use \code{predict_score()}'s gamlss method with \code{fit_data} instead.
 
 \href{https://CRAN.R-project.org/package=goftest}{goftest} is required only for the
 Anderson-Darling test in \code{\link[=centile_coverage]{centile_coverage()}} (\code{test = "ad"} or \code{"both"}). It is on CRAN:
@@ -32,7 +35,7 @@ Anderson-Darling test in \code{\link[=centile_coverage]{centile_coverage()}} (\c
 Neither gamlss2 nor gamlss2charts is on CRAN, so both are listed under \verb{Remotes:} and install with:
 
 \if{html}{\out{<div class="sourceCode">}}\preformatted{remotes::install_github("gamlss-dev/gamlss2")
-remotes::install_github("andy1764/gamlss2charts@dev")
+remotes::install_github("megardn/gamlss2charts@8ce31665a4fe8ffcdd7fd4686ace96c626dbbf31")
 }\if{html}{\out{</div>}}
 
 Functions that need a suggested package check for it first and fail with an

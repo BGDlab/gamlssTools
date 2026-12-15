@@ -1,26 +1,38 @@
 # Shared fixtures for the out-of-sample (`batch_term`) scoring tests.
 #
-# The `batch_term` pathway needs the *dev* branch of gamlss2charts: only there
-# does predict_score.gamlss() take `traindata` and support data-free scoring.
-# See ?gamlssTools-optional.
+# For gamlss fits, new levels of `batch_term` are scored data-free: the batch
+# effect is dropped with predict_params() and re-estimated by gamlss2charts'
+# predict_score() list method, which needs `which.params` and `scale` (the
+# megardn/gamlss2charts@8ce3166 PR build). See ?gamlssTools-optional.
 
-# TRUE only when the installed gamlss2charts is new enough for score_centiles().
+# TRUE only when the installed gamlss2charts has the predict_score() list method
+# that score_centiles.gamlss() uses for new batch levels.
 has_gamlss2charts_dev <- function() {
-  if (!requireNamespace("gamlss2charts", quietly = TRUE)) return(FALSE)
-  ok <- tryCatch(
-    "traindata" %in% names(formals(
-      utils::getFromNamespace("predict_score.gamlss", "gamlss2charts")
-    )),
-    error = function(e) FALSE
-  )
-  isTRUE(ok)
+  if (!requireNamespace("gamlss2charts", quietly = TRUE) ||
+      !requireNamespace("gamlss2", quietly = TRUE)) return(FALSE)
+  f <- tryCatch(utils::getS3method("predict_score", "list",
+                                   envir = asNamespace("gamlss2charts"), optional = TRUE),
+                error = function(e) NULL)
+  !is.null(f) && all(c("which.params", "scale") %in% names(formals(f)))
 }
 
 skip_if_no_charts_dev <- function() {
   testthat::skip_if_not(
     has_gamlss2charts_dev(),
-    "needs the dev branch: remotes::install_github(\"andy1764/gamlss2charts@dev\")"
+    "needs gamlss2charts' predict_score() list method: remotes::install_github(\"megardn/gamlss2charts@8ce3166\")"
   )
+}
+
+# gamlss2 fits go through predict_score.gamlss2(), which (in gamlss2charts
+# 0.1.1 and the 8ce3166 PR build) calls gamlss2() unqualified without importing
+# it, so it only works when gamlss2 is attached. Skip rather than attach it here,
+# which would hide that bug.
+skip_if_no_charts_gamlss2 <- function() {
+  skip_if_no_charts_dev()
+  testthat::skip_if_not_installed("gamlss2")
+  ok <- exists("gamlss2", envir = parent.env(asNamespace("gamlss2charts")), inherits = FALSE) ||
+    "package:gamlss2" %in% search()
+  testthat::skip_if_not(ok, "gamlss2charts' predict_score.gamlss2() needs gamlss2 attached (it doesn't import gamlss2())")
 }
 
 # A dataset with a smooth age effect, a fixed covariate (Sex) and a batch

@@ -247,8 +247,7 @@ test_that("with no cases to exclude, ref_data reproduces the default", {
 # ---- gamlss2 -----------------------------------------------------------------
 
 test_that("score_centiles.gamlss2 takes ref_data the same way", {
-  skip_if_not_installed("gamlss2")
-  skip_if_no_charts_dev()
+  skip_if_no_charts_gamlss2()
 
   s <- batch_data()
   m2 <- batch_model2()

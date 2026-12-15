@@ -75,8 +75,9 @@ onto \code{standardize}.
 }
 \section{Optional dependency}{
 
-\code{batch_term} requires the \strong{dev} branch of the suggested package gamlss2charts,
-which supplies \code{predict_score()} (\code{remotes::install_github("andy1764/gamlss2charts@dev")}).
+\code{batch_term} requires the suggested packages gamlss2 and gamlss2charts, the
+latter with the \code{predict_score()} list method
+(\code{remotes::install_github("megardn/gamlss2charts@8ce31665a4fe8ffcdd7fd4686ace96c626dbbf31")}).
 Every other use of \code{score_centiles()} works without it.
 See \link{gamlssTools-optional}.
 }
@@ -89,6 +90,17 @@ while still applying the resulting offset to \emph{all} rows of the batch. Offse
 batch level, so the reference is the reference rows \emph{of that batch}, and every new level must
 have some; a level with too few - fewer than \code{min_ref}, none at all included - scores \code{NA}.
 Rows supplied as an external \code{ref_data} dataframe are only used to fit offsets, not scored.
+}
+
+\section{New batch levels (gamlss fits)}{
+
+Each new level of \code{batch_term} is scored without the fitting data whenever the model
+can be rebuilt from its coefficients: \code{\link[=predict_params]{predict_params()}} drops \code{batch_term} from every
+parameter, and \code{predict_score()} re-estimates one shift per parameter whose formula
+contains \code{batch_term} from that level's reference rows. So \code{batch_term} may enter only as
+\code{random(batch_term)} or a plain main effect; an interaction or a smooth by it is refused,
+as is a link that differs from gamlss2's for the family. A model that can't be rebuilt
+uses \code{predict_score()}'s gamlss method on \code{fit_data}, and stops without it.
 }
 
 \examples{
