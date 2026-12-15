@@ -715,17 +715,7 @@ make_centile_fan <- function(gamlssModel, df, x_var,
   stopifnot(is.character(x_var))
 
   # check datafree prediction
-  if (isTRUE(datafree)) {
-    if (.datafree_eligible_gamlss(gamlssModel)){
-      pred_ref <- NULL
-    } else{
-      warning("Model can't be predicted from its coefficients alone; using `df` ",
-              "as the fitting data")
-      pred_ref <- df
-    }
-  } else {
-    pred_ref <- df
-  }
+  pred_ref <- .prediction_data(gamlssModel, df, datafree)
   
   #simulate dataset(s) if not already supplied
   if (is.null(sim_grid_list)) {

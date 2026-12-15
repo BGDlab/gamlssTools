@@ -818,16 +818,7 @@ trajectory_diff <- function(gamlssModel,
   }
 
   # datafree prediction determination
-  if (isTRUE(datafree)) {
-    if (inherits(gamlssModel, "gamlss") && !.datafree_eligible_gamlss(gamlssModel)) {
-      warning("Model can't be predicted from its coefficients alone; using `df` as the fitting data")
-      pred_ref <- df
-    } else {
-      pred_ref <- NULL
-    }
-  } else {
-    pred_ref <- df
-  }
+  pred_ref <- .prediction_data(gamlssModel, df, datafree)
 
   ##get 50th percentiles##
   #simulate dataset(s) if not already supplied

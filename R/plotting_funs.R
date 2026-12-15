@@ -58,7 +58,7 @@ plot_sigma <- function(gamlssModel, df, x_var,
   stopifnot(is.character(x_var))
   pheno <- .response_name(gamlssModel)
 
-  pred_ref <- if (isTRUE(datafree)) NULL else df
+  pred_ref <- .prediction_data(gamlssModel, df, datafree)
   
   #simulate dataset(s) if not already supplied
   if (is.null(sim_data_list)) {

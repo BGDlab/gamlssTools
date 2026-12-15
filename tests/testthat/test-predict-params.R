@@ -138,3 +138,26 @@ test_that("drop.term removes an interaction involving it", {
   expect_equal(predict_params(m, nd, drop.term = "Scanner")$mu,
                unname(b["(Intercept)"] + b["Age"] * nd$Age))
 })
+
+test_that(".cache_specs() changes nothing about the predictions", {
+  set.seed(8)
+  d <- data.frame(Age = runif(400, 1, 20), Sex = factor(sample(c("F", "M"), 400, TRUE)))
+  d$Pheno <- 5 + log(d$Age) + 0.3 * (d$Sex == "M") + rnorm(400, 0, 0.3)
+  m <- gamlss::gamlss(Pheno ~ pb(Age) + pvc(Age, by = Sex), sigma.formula = ~ pb(Age),
+                      data = d, trace = FALSE)
+  cached <- .cache_specs(m)
+  expect_true(isTRUE(attr(cached, "specs_cached")))
+  expect_false(is.null(cached$mu.coefSmo[[1]]$spec))
+  expect_identical(predict_params(cached, d[1:50, ]), predict_params(m, d[1:50, ]))
+  # the caller's object is untouched
+  expect_null(m$mu.coefSmo[[1]]$spec)
+})
+
+test_that("plot_sigma() falls back to df for a model it can't rebuild", {
+  d <- iris
+  m <- gamlss::gamlss(Sepal.Width ~ poly(Sepal.Length, 2), sigma.formula = ~ Sepal.Length,
+                      data = d, trace = FALSE)
+  expect_warning(p <- suppressMessages(plot_sigma(m, d, "Sepal.Length")),
+                 "using `df` as the fitting data")
+  expect_s3_class(p, "ggplot")
+})

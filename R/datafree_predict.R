@@ -544,12 +544,54 @@ predict_params <- function(gamlssModel, newdata, drop.term = NULL,
   # with the fitting data in hand, record any pvc(by = <numeric>) training means
   if (!is.null(fit_data) && length(.numeric_pvc_labels(gamlssModel)))
     gamlssModel <- .pvc_fill_by_means(gamlssModel, fit_data)
+  gamlssModel <- .cache_specs(gamlssModel)
   if (!.datafree_eligible_gamlss(gamlssModel, drop.term = drop.term))
     stop(.datafree_ineligible_msg(gamlssModel, drop.term = drop.term), call. = FALSE)
 
   out <- .predictAll_nodata_gamlss(gamlssModel, newdata, drop.term = drop.term,
                                    type = type)
   as.data.frame(out, row.names = NULL)
+}
+
+# ---- internal: compute each pb()/pvc() spec once ------------------------------
+# .pb_spec()/.pvc_spec() rebuild and verify a smooth's B-spline basis on every
+# training row, and the eligibility check and the rebuild each call them, for
+# every grid level, parameter and bootstrap model. This stores each rebuildable
+# spec where a sanitized model keeps it (coefSmo[[i]]$spec), on the copy the
+# caller holds, so later calls read it instead. Smooths that can't be rebuilt
+# are left as they are (their explanation is recomputed when needed).
+#' @keywords internal
+#' @noRd
+.cache_specs <- function(object) {
+  if (!inherits(object, "gamlss") || inherits(object, "gamlss2") ||
+      isTRUE(attr(object, "specs_cached"))) return(object)
+  for (p in object$parameters) {
+    cs   <- paste0(p, ".coefSmo")
+    labs <- colnames(object[[paste0(p, ".s")]])
+    for (i in seq_along(labs)) {
+      if (i > length(object[[cs]]) || !is.null(object[[cs]][[i]]$spec)) next
+      spec <- if (grepl("^pb\\(", labs[i])) .pb_spec(object, p, i, labs[i])
+              else if (grepl("^pvc\\(", labs[i])) .pvc_spec(object, p, i, labs[i])
+      if (is.list(spec)) object[[cs]][[i]]$spec <- spec
+    }
+  }
+  attr(object, "specs_cached") <- TRUE
+  object
+}
+
+# ---- internal: which data a plotting/prediction wrapper predicts with ---------
+# NULL (rebuild from coefficients) when `datafree` and the model allows it;
+# otherwise `df`, with a warning when the model forced it. gamlss2 fits
+# predict natively, so they always take NULL under datafree = TRUE.
+#' @keywords internal
+#' @noRd
+.prediction_data <- function(gamlssModel, df, datafree) {
+  if (!isTRUE(datafree)) return(df)
+  if (!inherits(gamlssModel, "gamlss") || inherits(gamlssModel, "gamlss2") ||
+      .datafree_eligible_gamlss(.cache_specs(gamlssModel))) return(NULL)
+  warning("Model can't be predicted from its coefficients alone; using `df` as the ",
+          "fitting data", call. = FALSE)
+  df
 }
 
 # ---- internal: dispatcher used by the centile/scoring functions --------------
@@ -567,9 +609,10 @@ predict_params <- function(gamlssModel, newdata, drop.term = NULL,
   # with the fitting data in hand, record any pvc(by = <numeric>) training means
   if (!is.null(data) && length(.numeric_pvc_labels(object)))
     object <- .pvc_fill_by_means(object, data)
-  # rebuilt path
-  if (.datafree_eligible_gamlss(object, drop.term = drop.term)) {
-    return(.predictAll_nodata_gamlss(object, newdata, drop.term = drop.term))
+  # rebuilt path (on a copy with the smooth specs computed once)
+  cached <- .cache_specs(object)
+  if (.datafree_eligible_gamlss(cached, drop.term = drop.term)) {
+    return(.predictAll_nodata_gamlss(cached, newdata, drop.term = drop.term))
   }
   # no data but can't be rebuilt: explain what's missing
   if (is.null(data))

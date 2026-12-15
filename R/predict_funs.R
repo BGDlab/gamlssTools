@@ -213,6 +213,8 @@ centile_fan_values.gamlss <- function(gamlssModel,
                                       fit_data = NULL,
                                       average_over = FALSE,
                                       datafree = TRUE){
+  #compute each smooth's rebuild spec once, not per grid level
+  if (isTRUE(datafree)) gamlssModel <- .cache_specs(gamlssModel)
   .check_centiles(centiles)
 
   #get dist type (e.g. GG, BCCG) and write out function
@@ -998,6 +1000,8 @@ sigma_values.gamlss <- function(gamlssModel,
                                 fit_data = NULL,
                                 average_over = FALSE,
                                 datafree = TRUE){
+  #compute each smooth's rebuild spec once, not per grid level
+  if (isTRUE(datafree)) gamlssModel <- .cache_specs(gamlssModel)
   #initialize empty list(s)
   sig_result_list <- list()
 
