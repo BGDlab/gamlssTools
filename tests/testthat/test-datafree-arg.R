@@ -134,7 +134,7 @@ test_that("centile_fan_values(), sigma_values() and remove_effects() use predict
   }
 
   quiet(res <- remove_effects(m, d, fit_data = d, rm_terms = "Sex", datafree = FALSE))
-  held <- d; held$Sex <- factor(rep(mode(d$Sex), nrow(d)), levels = levels(d$Sex))
+  held <- d; held$Sex <- factor(rep(stat_mode(d$Sex), nrow(d)), levels = levels(d$Sex))
   expected <- d$Pheno - (gold_params(m, d, d)$mu - gold_params(m, held, d)$mu)
   expect_equal(res$Pheno, expected, tolerance = 1e-12)
 })

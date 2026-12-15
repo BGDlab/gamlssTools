@@ -219,8 +219,7 @@ centile_fan_values.gamlss <- function(gamlssModel,
   fname <- gamlssModel$family[1]
   qfun <- paste0("q", fname)
 
-  print("Returning the following centiles:")
-  print(centiles)
+  .inform("Returning the following centiles: ", paste(centiles, collapse = ", "))
 
   #count number of parameters to model
   n_param <- length(gamlssModel$parameters)
@@ -236,7 +235,7 @@ centile_fan_values.gamlss <- function(gamlssModel,
     sub_df <- sim_grid_list[[factor_level]]
 
     # Predict centiles
-    print("predicting centiles")
+    .inform("predicting centiles")
     pred_df <- .predict_params_gamlss(gamlssModel, newdata = sub_df, data = fit_data,
                                       datafree = datafree)
 
@@ -290,8 +289,7 @@ centile_fan_values.gamlss2 <- function(gamlssModel,
   fname <- gamlssModel$family[[1]]
   qfun <- paste0("q", fname)
 
-  print("Returning the following centiles:")
-  print(centiles)
+  .inform("Returning the following centiles: ", paste(centiles, collapse = ", "))
 
   #count number of parameters to model
   n_param <- length(gamlssModel$fitted.values)
@@ -307,7 +305,7 @@ centile_fan_values.gamlss2 <- function(gamlssModel,
     sub_df <- sim_grid_list[[factor_level]]
 
     # Predict centiles (gamlss2 predicts its smooths natively)
-    print("predicting centiles")
+    .inform("predicting centiles")
     pred_df <- predict(gamlssModel, newdata=sub_df, type="parameter", data=fit_data)
 
     fanCentiles <- lapply(centiles, .centile_value, params = pred_df, q_func = qfun, n_param = n_param)
@@ -801,7 +799,7 @@ score_centiles.gamlss2 <- function(gamlssModel, data, fit_data = NULL, standardi
   fit_data <- .as_plain_df(fit_data)
   ref_data <- .as_plain_df(ref_data)
 
-  pheno <- get_y(gamlssModel)
+  pheno <- .response_name(gamlssModel)
 
   #subset df cols just to predictors from model
   predictor_list <- list_predictors(gamlssModel)
@@ -1011,7 +1009,7 @@ sigma_values.gamlss <- function(gamlssModel,
     sub_df <- sim_grid_list[[factor_level]]
 
     #predict sigma response (data-free by default; fit_data forces predictAll path)
-    print("predicting sigma")
+    .inform("predicting sigma")
     sig_response <- .predict_params_gamlss(gamlssModel, newdata = sub_df, data = fit_data,
                                            datafree = datafree)$sigma
 
@@ -1063,7 +1061,7 @@ sigma_values.gamlss2 <- function(gamlssModel,
     sub_df <- sim_grid_list[[factor_level]]
 
     #predict sigma response (gamlss2 predicts its smooths natively)
-    print("predicting sigma")
+    .inform("predicting sigma")
     sig_response <- predict(gamlssModel, newdata=sub_df, type="parameter")$sigma
 
     #save as df with x_var
@@ -1182,7 +1180,7 @@ pheno_at_centiles <- function(gamlssModel, data,
     if (missing(sim_grid_list)) sim_grid_list <- dots$sim_data_list
   }
 
-  pheno <- as.character(get_y(gamlssModel)) #works for gamlss & gamlss2
+  pheno <- .response_name(gamlssModel)
 
   #check that var names are input correctly
   stopifnot(is.character(x_var))

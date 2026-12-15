@@ -56,13 +56,13 @@ plot_sigma <- function(gamlssModel, df, x_var,
 
   #check that var names are input correctly
   stopifnot(is.character(x_var))
-  pheno <- as.character(get_y(gamlssModel))
+  pheno <- .response_name(gamlssModel)
 
   pred_ref <- if (isTRUE(datafree)) NULL else df
   
   #simulate dataset(s) if not already supplied
   if (is.null(sim_data_list)) {
-    print("simulating data")
+    .inform("simulating data")
     sim_args <- opt_args_list[names(opt_args_list) %in% c("special_term")] 
     sim_list <- do.call(sim_grid, c(list(df, x_var, color_var, gamlssModel),
                                     sim_args))
@@ -97,13 +97,13 @@ plot_sigma <- function(gamlssModel, df, x_var,
   
   #def base gg object (w/ or w/o points)
   if (average_over == FALSE & !is.null(color_var)){
-    print("plotting sigma...")
+    .inform("plotting sigma...")
     base_plot_obj <- ggplot() +
       geom_line(data = merged_sigma_df,
                 mapping = aes(y = sigma, x = !!sym(x_var),
                               color = !!sym(color_var)))
   } else {
-    print("plotting sigma...")
+    .inform("plotting sigma...")
     base_plot_obj <- ggplot() +
       geom_line(data = merged_sigma_df,
                 mapping = aes(y = sigma, x = !!sym(x_var)))
@@ -111,8 +111,7 @@ plot_sigma <- function(gamlssModel, df, x_var,
   
   #add peak points as needed
   if (get_peaks == TRUE){
-    print("finding peaks...")
-    
+    .inform("finding peaks...")
     #one level/averaged
     if (average_over==TRUE | is.null(color_var)){
       merged_peak_df <- age_at_peak(merged_sigma_df, peak_from="sigma", x_var=x_var)
@@ -208,18 +207,18 @@ plot_sigma_cis <- function(gamlssModel, df, x_var,
   opt_args_list <- list(...)
   #bootstrap models
   if (is.null(boot_list)){
-    print(paste("fitting", B, "bootstrap models"))
+    .inform(paste("fitting", B, "bootstrap models"))
     boot_list <- bootstrap_gamlss(gamlssModel, df, B, type, stratify, boot_group_var)
   }
   #if no sim_data_list, get that once now to pass to both gamlss_ci() and make_centile_fan()
   if (is.null(sim_data_list)){
-    print("simulating data")
+    .inform("simulating data")
     sim_args <- opt_args_list[names(opt_args_list) %in% c("special_term")] 
     sim_data_list <- sim_grid(df, x_var, color_var, gamlssModel, special_term)
   }
   
   #get CIs
-  print(paste("calculating", interval, "CIs"))
+  .inform(paste("calculating", interval, "CIs"))
   ci_list <- gamlss_ci(boot_list, 
                        x_var, 
                        color_var, 

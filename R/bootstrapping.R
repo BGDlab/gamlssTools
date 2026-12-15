@@ -371,7 +371,7 @@ gamlss_ci <- function(boot_list,
   #simulate SINGLE df to calculate centiles from
   ## using 1 df makes CI's calculated at the exact same x_var values, prevents weird spiking
   if (!is.null(sim_data_list)){
-    print("using simulated df provided")
+    .inform("using simulated df provided")
   } else if (!is.null(df)){
     first_mod <- boot_list[[1]]
     sim_data_list <- sim_grid(df, x_var, factor_var, first_mod, special_term)
@@ -410,7 +410,7 @@ gamlss_ci <- function(boot_list,
     stopifnot(length(boot_list) == length(pred_boot_list))
     
     #merge across each bootstrap sample, w/in factor_var as necessary
-      print(paste("merging within", factor_var))
+      .inform(paste("merging within", factor_var))
       pred_boot_list2 <- pred_boot_list %>%
         purrr:::transpose() %>%
         purrr:::map(bind_rows, .id="boot")
@@ -597,7 +597,7 @@ peak_ci <- function(boot_list,
   #simulate SINGLE df to calculate centiles from
   ## using 1 df makes CI's calculated at the exact same x_var values, prevents weird spiking
   if (!is.null(sim_data_list)){
-    print("using simulated df provided")
+    .inform("using simulated df provided")
   } else if (!is.null(df)){
     first_mod <- boot_list[[1]]
     sim_data_list <- sim_grid(df, x_var, factor_var, first_mod, special_term)
@@ -623,7 +623,7 @@ peak_ci <- function(boot_list,
     peak_list <- purrr::map(cent_boot_list, ~ purrr::map(.x, age_at_peak, x_var = x_var))
 
     #merge across each bootstrap sample, w/in factor_var as necessary
-      print(paste("merging within", factor_var))
+      .inform(paste("merging within", factor_var))
       peak_list2 <- peak_list %>%
         purrr:::transpose() %>%
         purrr:::map(bind_rows)
@@ -787,13 +787,13 @@ get_median_diffs <- function(gamlssModel,
   
   #bootstrap models
   if (is.null(boot_list)){
-    print(paste("fitting", B, "bootstrap models"))
+    .inform(paste("fitting", B, "bootstrap models"))
     boot_list <- bootstrap_gamlss(gamlssModel, df, B, type, stratify, boot_group_var)
   }
   boot_list <- .boot_converged(boot_list)
   
   #get differences
-  print(paste("calculating differences in", factor_var, "levels' trajectories"))
+  .inform(paste("calculating differences in", factor_var, "levels' trajectories"))
   if (isFALSE(datafree)) {
     #predictAll() needs each bootstrap model's own sample, but the grid and the
     #subtraction order must still come from the original data so every bootstrap
@@ -823,8 +823,7 @@ get_median_diffs <- function(gamlssModel,
   
   #get CIs
   col_name <- names(med_diff_df)[grep("minus", names(med_diff_df))]
-  print(paste("calculating", interval, "CIs for", col_name))
-  
+  .inform(paste("calculating", interval, "CIs for", col_name))
   if (ci_type == "pointwise"){
     ci_df <- pointwise_pct_ci(med_diff_df, x_var, col_name, interval)
   } else if (ci_type == "simultaneous"){
@@ -836,7 +835,7 @@ get_median_diffs <- function(gamlssModel,
     mutate(sig_diff = !(lower < 0 & upper > 0))
   
   #get trajectory differences on OG sample
-  print(paste("calculating differences in", factor_var, "levels' trajectories"))
+  .inform(paste("calculating differences in", factor_var, "levels' trajectories"))
   true_diff_df <- trajectory_diff(gamlssModel,
                                  df,
                                  x_var,

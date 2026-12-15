@@ -148,7 +148,7 @@ centile_fan_brainchart <- function(gamlssModel, df, x_var ="logAge",
                                 desiredCentiles = c(0.025, 0.5, 0.975),
                                 sim_grid_list = NULL,
                                 ...){
-  pheno <- get_y(gamlssModel)
+  pheno <- .response_name(gamlssModel)
   birth <- log(280, base=10)
   eighteen <- log(280+18*365.25, base=10)
   tickMarks <-c()
@@ -283,18 +283,18 @@ plot_centile_cis <- function(gamlssModel, df, x_var,
   opt_args_list <- list(...)
     #bootstrap models
   if (is.null(boot_list)){
-    print(paste("fitting", B, "bootstrap models"))
+    .inform(paste("fitting", B, "bootstrap models"))
     boot_list <- bootstrap_gamlss(gamlssModel, df, B, type, stratify, boot_group_var)
   }
     #if no sim_data_list, get that once now to pass to both gamlss_ci() and make_centile_fan()
     if (is.null(sim_data_list)){
-      print("simulating data")
+      .inform("simulating data")
       sim_args <- opt_args_list[names(opt_args_list) %in% c("special_term")] 
       sim_data_list <- sim_grid(df, x_var, color_var, gamlssModel, special_term)
     }
     
     #get CIs
-    print(paste("calculating", interval, "CIs"))
+    .inform(paste("calculating", interval, "CIs"))
     ci_list <- gamlss_ci(boot_list, 
                          x_var, 
                          color_var, 
@@ -467,7 +467,15 @@ compare_centile_fans <- function(gamlssModel1, gamlssModel2, df, x_var,
   #make_centile_fan spends color on color_var (or on its own "navy" default). Drop those
   #mappings so color is free to carry the model, and pin each layer to a fixed color: a
   #mapped color would need a second discrete scale on the same aesthetic.
+  #layers are ggproto environments, so assigning into one changes it in place
+  #(and in the plot make_centile_fan() returned). Change a copy instead.
+  copy_layer <- function(l) {
+    l2 <- list2env(as.list.environment(l, all.names = TRUE), parent = parent.env(l))
+    attributes(l2) <- attributes(l)
+    l2
+  }
   pin_color <- function(l, col, layer_alpha = NULL){
+    l <- copy_layer(l)
     l$mapping$colour <- NULL
     l$mapping$fill <- NULL
     l$aes_params$colour <- col
@@ -493,13 +501,14 @@ compare_centile_fans <- function(gamlssModel1, gamlssModel2, df, x_var,
     if (inherits(l$geom, "GeomLine")){
       pin_color(l, model_colors[[2]], alpha)
     } else {
-      l <- pin_color(l, model_colors[[2]])
-      l$aes_params$shape <- 17  #peaks: triangle for model 2, make_centile_fan's diamond for model 1
-      l
+      #peaks: triangle for model 2, make_centile_fan's diamond for model 1
+      l2 <- pin_color(l, model_colors[[2]])
+      l2$aes_params$shape <- 17   #l2 is a copy: safe to set
+      l2
     }
   })
   
-  for (l in base_plot$layers){
+  base_plot$layers <- lapply(base_plot$layers, function(l){
     if (inherits(l$geom, "GeomLine")){
       pin_color(l, model_colors[[1]], alpha)
     } else if (is_peak(l)){
@@ -507,8 +516,10 @@ compare_centile_fans <- function(gamlssModel1, gamlssModel2, df, x_var,
     } else if (inherits(l$geom, "GeomPoint")){
       #the raw data, shown once and belonging to neither model
       pin_color(l, point_color)
+    } else {
+      l
     }
-  }
+  })
   
   #an all-NA layer that draws nothing, purely so the fixed colors above get a legend
   legend_df <- data.frame(x = c(NA_real_, NA_real_),
@@ -686,14 +697,14 @@ make_centile_fan <- function(gamlssModel, df, x_var,
   #handle args
   opt_args_list <- list(...)
   if ("remove_cent_effect" %in% names(opt_args_list)) {
-    print("WARNING: The 'remove_cent_effect' argument is deprecated, ignoring.")
+    warning("The 'remove_cent_effect' argument is deprecated, ignoring.", call. = FALSE)
   }
   # --- backwards compatibility for renamed argument ---
   if ("sim_data_list" %in% names(opt_args_list)) {
     warning("`sim_data_list` is deprecated; use `sim_grid_list` instead.", call. = FALSE)
     if (is.null(sim_grid_list)) sim_grid_list <- opt_args_list$sim_data_list
   }
-  pheno <- as.character(gamlssModel$mu.terms[[2]])
+  pheno <- .response_name(gamlssModel)
   x_axis <- match.arg(x_axis)
   label_centiles <- match.arg(label_centiles)
   #reorder centiles from largest to smallest
@@ -714,12 +725,10 @@ make_centile_fan <- function(gamlssModel, df, x_var,
   } else {
     pred_ref <- df
   }
-
-  pheno <- as.character(get_y(gamlssModel))
   
   #simulate dataset(s) if not already supplied
   if (is.null(sim_grid_list)) {
-    print("simulating data")
+    .inform("simulating data")
     sim_args <- opt_args_list[names(opt_args_list) %in% c("special_term")] 
     sim_list <- do.call(sim_grid, c(list(df, x_var, color_var, gamlssModel),
                                     sim_args))
@@ -741,7 +750,7 @@ make_centile_fan <- function(gamlssModel, df, x_var,
   
   #get derivatives as needed
   if (get_derivs == TRUE){
-    print("taking derivatives")
+    .inform("taking derivatives")
     line_dfs <- lapply(centile_dfs, get_derivatives, x_var = x_var)
   } else {
     #rename centile dfs
@@ -788,10 +797,10 @@ make_centile_fan <- function(gamlssModel, df, x_var,
   
   #remove effects from points if necessary
   if (show_points == TRUE && (!is.null(remove_point_effect) | !is.null(zero_effect))) {
-    print(paste("Residualizing", remove_point_effect, "from data points"))
+    .inform(paste("Residualizing", remove_point_effect, "from data points"))
     point_df <- remove_effects(gamlssModel, data=df, fit_data=pred_ref, rm_terms=remove_point_effect,
                                zero_terms = zero_effect, datafree = datafree)
-    print("success")
+    .inform("success")
   } else {
     point_df <- df
   }
@@ -803,21 +812,21 @@ make_centile_fan <- function(gamlssModel, df, x_var,
 
   #scale y if necessary
   if (!is.null(y_scale) & is.function(y_scale)){
-    print("scaling y")
+    .inform("scaling y")
     point_df[[pheno]] <- unlist(lapply(point_df[[pheno]], y_scale))
     long_centile_df$values <- unlist(lapply(long_centile_df$values, y_scale))
   }
   
   #scale x if necessary
   if (!is.null(x_scale) & is.function(x_scale)){
-    print("scaling x")
+    .inform("scaling x")
     point_df[[x_var]] <- unlist(lapply(point_df[[x_var]], x_scale))
     long_centile_df[[x_var]] <- unlist(lapply(long_centile_df[[x_var]], x_scale))
   }
   
   #def base gg object (w/ or w/o points)
   if (average_over == FALSE){
-    print("plotting centile fans...")
+    .inform("plotting centile fans...")
     if (show_points == TRUE & is.null(point_color_manual) & is.null(color_var)){
       #showing points without color_var or manually-specified color
       base_plot_obj <- ggplot() +
@@ -880,7 +889,7 @@ make_centile_fan <- function(gamlssModel, df, x_var,
     }
     
   } else if (average_over == TRUE){
-    print("plotting one centile fan...")
+    .inform("plotting one centile fan...")
     if (show_points == TRUE){
       base_plot_obj <- ggplot() +
         geom_point(aes(y = point_df[[pheno]], x = point_df[[x_var]], color = if(!is.null(point_color_manual)) point_color_manual 

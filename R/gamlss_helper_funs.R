@@ -90,9 +90,10 @@ NULL
   if (is.data.frame(x) && !identical(class(x), "data.frame")) as.data.frame(x) else x
 }
 
-#' Mode
+#' Statistical mode
 #'
-#' `mode()` returns the mode of a vector
+#' `stat_mode()` returns the most frequent value of a vector. (Earlier versions called it `mode()`,
+#' which masked [base::mode()].)
 #' 
 #' Returns mode of numeric vector or vector of characters. If there are 2+ modes,
 #' will return the first. Based on code found on StackExchange.
@@ -102,19 +103,19 @@ NULL
 #' @returns value of same class as input
 #' 
 #' @examples
-#' mode(c(1, 2, 4.5, 3, 3, 7)) #returns: 3
-#' mode(c(1, 2, 4.5, 3, 3, "A", 7)) #returns: "3"
+#' stat_mode(c(1, 2, 4.5, 3, 3, 7)) #returns: 3
+#' stat_mode(c(1, 2, 4.5, 3, 3, "A", 7)) #returns: "3"
 #' 
 #' # Simulate a vector of categorical values
 #' study_vector <- sample(c("Study_A", "Study_B", "Study_C"), 300, replace = TRUE)
-#' mode(study_vector) #returns "Study_B"
+#' stat_mode(study_vector) #returns "Study_B"
 #' 
 #' # Convert the vector to a factor
 #' study_factor <- factor(study_vector)
-#' mode(study_factor) #returns "Study_B"
+#' stat_mode(study_factor) #returns "Study_B"
 #' 
 #' @export
-mode <- function(x){
+stat_mode <- function(x){
   ta = table(x)
   tam = max(ta)
  if(is.numeric(x)){
@@ -511,6 +512,16 @@ list_predictors.gamlss2 <- function(gamlssModel, moment=c("all", "mu", "sigma", 
   return(.formula_vars(rhs[[i]]))
 }
 
+# ---- internal: progress messages ---------------------------------------------
+# Progress chatter goes through message(), so suppressMessages() or
+# options(gamlssTools.verbose = FALSE) silences it.
+#' @keywords internal
+#' @noRd
+.inform <- function(...) {
+  if (isTRUE(getOption("gamlssTools.verbose", TRUE))) message(...)
+  invisible(NULL)
+}
+
 # ---- internal: the response column's name ------------------------------------
 # gamlssTools needs the response to be a plain column (y ~ ...). A transformed
 # response (log(y) ~ ...) is not supported: fail here, with a clear message,
@@ -821,7 +832,7 @@ trajectory_diff <- function(gamlssModel,
   ##get 50th percentiles##
   #simulate dataset(s) if not already supplied
   if (is.null(sim_data_list)) {
-    print("simulating data")
+    .inform("simulating data")
     sim_args <- opt_args_list[names(opt_args_list) %in% c("special_term")]
     sim_list <- do.call(sim_grid, c(list(df, x_var, factor_var, gamlssModel),
                                     sim_args))

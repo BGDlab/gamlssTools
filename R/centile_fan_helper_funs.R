@@ -52,8 +52,7 @@ sim_grid <- function(fit_data, x_var, factor_var=NULL, gamlssModel=NULL, special
       special_col <- rlang::as_string(rlang::f_lhs(f_parts))
       col_def <- rlang::f_rhs(f_parts)
 
-      print(paste("updating special term", special_col))
-
+      .inform(paste("updating special term", special_col))
       new_df <- new_df %>%
         mutate(!!sym(special_col) := !!col_def)
     }
@@ -78,7 +77,7 @@ sim_grid <- function(fit_data, x_var, factor_var=NULL, gamlssModel=NULL, special
   x_max <- max(fit_data[[x_var]], na.rm = TRUE)
   
   if (is.null(x_range)) {
-    print(paste("simulating", x_var, "from", x_min, "to", x_max))
+    .inform(paste("simulating", x_var, "from", x_min, "to", x_max))
     x_range <- seq(x_min, x_max, length.out=500)
   } else {
     if (x_min > min(x_range)) {
@@ -89,7 +88,7 @@ sim_grid <- function(fit_data, x_var, factor_var=NULL, gamlssModel=NULL, special
       warning("max(x_range) > max(fit_data[[x_var]]). Truncating x_range to match data.")
       x_range <- x_range[x_range <= x_max]
     }
-    print(paste("simulating", x_var, "from", min(x_range), "to", max(x_range)))
+    .inform(paste("simulating", x_var, "from", min(x_range), "to", max(x_range)))
   }
   n_rows <- length(x_range)
 
@@ -107,15 +106,15 @@ sim_grid <- function(fit_data, x_var, factor_var=NULL, gamlssModel=NULL, special
       } else if (is.numeric(x)) {
         mean_value <- mean(x, na.rm=TRUE)
         new_df[[col]] <- rep(mean_value, n_rows)
-        print(paste("simulating", col, "at", mean_value))
+        .inform(paste("simulating", col, "at", mean_value))
       } else if (is.factor(x)) {
-        mode_value <- mode(x)
+        mode_value <- stat_mode(x)
         new_df[[col]] <- factor(rep(mode_value, n_rows), levels = levels(x))
-        print(paste("simulating", col, "at", mode_value))
+        .inform(paste("simulating", col, "at", mode_value))
       } else {
-        mode_value <- mode(x)
+        mode_value <- stat_mode(x)
         new_df[[col]] <- rep(mode_value, n_rows)
-        print(paste("simulating", col, "at", mode_value))
+        .inform(paste("simulating", col, "at", mode_value))
       }
     }
     #deal with any special/interaction terms
@@ -129,12 +128,12 @@ sim_grid <- function(fit_data, x_var, factor_var=NULL, gamlssModel=NULL, special
     f <- fit_data[[factor_var]]
     lvls <- if (is.factor(f)) levels(droplevels(f)) else unique(f[!is.na(f)])
     for (factor_level in lvls) {
-      print(paste("simulating", factor_var, "at", factor_level))
+      .inform(paste("simulating", factor_var, "at", factor_level))
       sim_data_list[[paste0(factor_level)]] <- make_grid(factor_level)
     }
   } else {
     #or just simulate one df
-    print("simulating data")
+    .inform("simulating data")
     sim_data_list[["df"]] <- make_grid()
   }
   return(sim_data_list)
@@ -200,7 +199,7 @@ remove_effects.gamlss <- function(gamlssModel, data, fit_data=NULL, rm_terms=NUL
 
   # validate required columns: `data` needs the terms and the response; `fit_data`
   # (if supplied) needs the terms it provides mean/mode values for
-  pheno <- as.character(get_y(gamlssModel))
+  pheno <- .response_name(gamlssModel)
   missing_in_data <- setdiff(c(rm_terms, zero_terms, pheno), names(data))
   if (length(missing_in_data) > 0)
     stop("Missing column(s) in `data`: ", paste(missing_in_data, collapse = ", "))
@@ -217,7 +216,7 @@ remove_effects.gamlss <- function(gamlssModel, data, fit_data=NULL, rm_terms=NUL
                        datafree = datafree)$mu
 
   #run predict on data with rm_terms held at mean/mode (and zero_terms set to 0)
-  print("simulating residualized data")
+  .inform("simulating residualized data")
   new_df <- data
   #zero_terms: set numeric terms to 0
   for (col in zero_terms){
@@ -232,10 +231,10 @@ remove_effects.gamlss <- function(gamlssModel, data, fit_data=NULL, rm_terms=NUL
     if (is.numeric(stat_data[[col]])){
       new_df[[col]] <- mean(stat_data[[col]], na.rm = TRUE)
     } else if (is.factor(stat_data[[col]])) {
-      mode_value <- mode(stat_data[[col]])
+      mode_value <- stat_mode(stat_data[[col]])
       new_df[[col]] <- factor(rep(mode_value, nrow(new_df)), levels = levels(stat_data[[col]]))
     } else {
-      new_df[[col]] <- mode(stat_data[[col]])
+      new_df[[col]] <- stat_mode(stat_data[[col]])
     }
   }
 
@@ -260,7 +259,7 @@ remove_effects.gamlss2 <- function(gamlssModel, data, fit_data=NULL, rm_terms=NU
 
   # validate required columns: `data` needs the terms and the response; `fit_data`
   # (if supplied) needs the terms it provides mean/mode values for
-  pheno <- as.character(get_y(gamlssModel))
+  pheno <- .response_name(gamlssModel)
   missing_in_data <- setdiff(c(rm_terms, zero_terms, pheno), names(data))
   if (length(missing_in_data) > 0)
     stop("Missing column(s) in `data`: ", paste(missing_in_data, collapse = ", "))
@@ -293,7 +292,7 @@ remove_effects.gamlss2 <- function(gamlssModel, data, fit_data=NULL, rm_terms=NU
                          data=fit_data)
 
     #run predict on data with rm_terms held at mean/mode (zero_terms set to 0)
-    print("simulating residualized data")
+    .inform("simulating residualized data")
     new_df <- data
     for (col in zero_terms){
       if (is.numeric(stat_data[[col]])){
@@ -306,10 +305,10 @@ remove_effects.gamlss2 <- function(gamlssModel, data, fit_data=NULL, rm_terms=NU
       if (is.numeric(stat_data[[col]])){
         new_df[[col]] <- mean(stat_data[[col]], na.rm = TRUE)
       } else if (is.factor(stat_data[[col]])) {
-        mode_value <- mode(stat_data[[col]])
+        mode_value <- stat_mode(stat_data[[col]])
         new_df[[col]] <- factor(rep(mode_value, nrow(new_df)), levels = levels(stat_data[[col]]))
       } else {
-        new_df[[col]] <- mode(stat_data[[col]])
+        new_df[[col]] <- stat_mode(stat_data[[col]])
       }
     }
 
