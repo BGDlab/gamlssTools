@@ -62,116 +62,80 @@ sim_grid <- function(fit_data, x_var, factor_var=NULL, gamlssModel=NULL, special
 
   #make sure variable names are correct
   stopifnot(x_var %in% names(fit_data))
+  if (!is.null(factor_var)) stopifnot(factor_var %in% names(fit_data))
   
-  #subset df cols just to predictors from model
+  #subset df cols just to predictors from model (plus factor_var, which may be a
+  #grouping variable for colour only)
   if (!is.null(gamlssModel)){
     predictor_list <- list_predictors(gamlssModel)
     stopifnot("Not all predictors are present in dataframe" =
                 all(predictor_list %in% names(fit_data)))
-    fit_data <- subset(fit_data, select = names(fit_data) %in% predictor_list)
+    fit_data <- fit_data[, names(fit_data) %in% c(predictor_list, x_var, factor_var), drop = FALSE]
   }
   
   # get datapoints across x-axis
-  x_min <- min(fit_data[[x_var]])
-  x_max <- max(fit_data[[x_var]])
+  x_min <- min(fit_data[[x_var]], na.rm = TRUE)
+  x_max <- max(fit_data[[x_var]], na.rm = TRUE)
   
   if (is.null(x_range)) {
     print(paste("simulating", x_var, "from", x_min, "to", x_max))
     x_range <- seq(x_min, x_max, length.out=500)
   } else {
     if (x_min > min(x_range)) {
-      warning("min(x_range) < min(fit_data[[x_var]]. Truncating x_range to match data.")
-      x_range <- x_range[x_range > x_min]
+      warning("min(x_range) < min(fit_data[[x_var]]). Truncating x_range to match data.")
+      x_range <- x_range[x_range >= x_min]
     }
     if (x_max < max(x_range)) {
-      warning("max(x_range) > max(fit_data[[x_var]]. Truncating x_range to match data.")
-      x_range <- x_range[x_range < x_max]
+      warning("max(x_range) > max(fit_data[[x_var]]). Truncating x_range to match data.")
+      x_range <- x_range[x_range <= x_max]
     }
     print(paste("simulating", x_var, "from", min(x_range), "to", max(x_range)))
   }
-  
-  # get number of rows needed
   n_rows <- length(x_range)
-  
-  sim_data_list <- list()
-  
-  #simulate over levels of a factor
-  if(!is.null(factor_var)){
-    stopifnot(factor_var %in% names(fit_data))
-    # make new dfs iteratively over factor variable's values
-    for (factor_level in unique(fit_data[[factor_var]])){
-      
-      print(paste("simulating", factor_var, "at", factor_level))
-      
-      # initialize right size fit_data
-      new_df <- data.frame(matrix(ncol = ncol(fit_data), nrow = n_rows))
-      colnames(new_df) <- colnames(fit_data)
-      
-      #iterate over variables
-      for (col in colnames(new_df)){
-        
-        #add right level for factor var
-         if (col == factor_var) {
-          new_df[[col]] <- rep(factor_level, n_rows)
-          } else if (col == x_var) {
-            new_df[[col]] <- x_range
-          } else if (is.numeric(fit_data[[col]])) {
-            mean_value <- mean(fit_data[[col]], na.rm=T)
-            new_df[[col]] <- rep(mean_value, n_rows)
-            print(paste("simulating", col, "at", mean_value))
-          } else if (is.factor(fit_data[[col]])) {
-            mode_value <- mode(fit_data[[col]])
-            new_df[[col]] <- factor(rep(mode_value, n_rows), levels = levels(fit_data[[col]]))
-            print(paste("simulating", col, "at", mode_value))
-          } else {
-            mode_value <- mode(fit_data[[col]])
-            new_df[[col]] <- rep(mode_value, n_rows)
-            print(paste("simulating", col, "at", mode_value))
-          }
-      }
-      
-      #deal with any special/interaction terms
-      if(!is.null(special_term)){
-        new_df <- apply_special_terms(new_df, special_term)
-      }
 
-      #name new df for factor_var level and append to list
-      df_name <- paste0(factor_level)
-      sim_data_list[[df_name]] <- new_df
-    }
-  } else if (is.null(factor_var)){
-  #or just simulate one df
-    print("simulating data")
-    # initialize right size df
-    new_df <- data.frame(matrix(ncol = ncol(fit_data), nrow = n_rows))
-    colnames(new_df) <- colnames(fit_data)
-    
-    #simulate each variable
-    #iterate over variables
-    for (col in colnames(new_df)){
+  # one grid: x across its range, factor_var at `level`, every other column at
+  # its mean (numeric) or mode
+  make_grid <- function(level = NULL) {
+    new_df <- data.frame(row.names = seq_len(n_rows))
+    for (col in colnames(fit_data)) {
+      x <- fit_data[[col]]
       if (col == x_var) {
         new_df[[col]] <- x_range
-      } else if (is.numeric(fit_data[[col]])){
-        mean_value <- mean(fit_data[[col]], na.rm=T)
+      } else if (!is.null(factor_var) && col == factor_var) {
+        new_df[[col]] <- if (is.factor(x)) factor(rep(as.character(level), n_rows), levels = levels(x))
+                         else rep(level, n_rows)
+      } else if (is.numeric(x)) {
+        mean_value <- mean(x, na.rm=TRUE)
         new_df[[col]] <- rep(mean_value, n_rows)
         print(paste("simulating", col, "at", mean_value))
-      } else if (is.factor(fit_data[[col]])) {
-        mode_value <- mode(fit_data[[col]])
-        new_df[[col]] <- factor(rep(mode_value, n_rows), levels = levels(fit_data[[col]]))
+      } else if (is.factor(x)) {
+        mode_value <- mode(x)
+        new_df[[col]] <- factor(rep(mode_value, n_rows), levels = levels(x))
         print(paste("simulating", col, "at", mode_value))
       } else {
-        mode_value <- mode(fit_data[[col]])
+        mode_value <- mode(x)
         new_df[[col]] <- rep(mode_value, n_rows)
         print(paste("simulating", col, "at", mode_value))
       }
     }
-    
     #deal with any special/interaction terms
-    if(!is.null(special_term)){
-      new_df <- apply_special_terms(new_df, special_term)
-    }
+    if (!is.null(special_term)) new_df <- apply_special_terms(new_df, special_term)
+    new_df
+  }
 
-    sim_data_list[["df"]] <- new_df #append
+  sim_data_list <- list()
+  if (!is.null(factor_var)) {
+    #simulate over levels of a factor, in level order
+    f <- fit_data[[factor_var]]
+    lvls <- if (is.factor(f)) levels(droplevels(f)) else unique(f[!is.na(f)])
+    for (factor_level in lvls) {
+      print(paste("simulating", factor_var, "at", factor_level))
+      sim_data_list[[paste0(factor_level)]] <- make_grid(factor_level)
+    }
+  } else {
+    #or just simulate one df
+    print("simulating data")
+    sim_data_list[["df"]] <- make_grid()
   }
   return(sim_data_list)
 }
@@ -388,32 +352,46 @@ resid_data <- function(gamlssModel, df, og_data=NULL, rm_terms=NULL, zero_terms=
 #' age of the median centile's peak, but can find other specified centiles as well.
 #' 
 #' @param cent_df dataframe output by `centile_fan_values()`
+#' @param x_var (optional) name of the x column. Defaults to the last column, where
+#' `centile_fan_values()` and `sigma_values()` put it.
 #' @param peak_from (optional) name of column in `df` that's maximum will define the peak. Otherwise,
 #' defaults to median centile ("cent_0.5")
 #' 
 #' @returns dataframe
 #' 
 #' @export
-age_at_peak <- function(cent_df, peak_from=NULL){
+age_at_peak <- function(cent_df, peak_from=NULL, x_var=NULL){
   
   #a data.table reads `ncol(cent_df)` below as an expression, not a column
   #position, and would report the column COUNT as the peak x value
   cent_df <- .as_plain_df(cent_df)
+  x_name <- .x_col(cent_df, x_var)
   
-  y_name <- ifelse(is.null(peak_from), 
-                   grep(".*_0.5", colnames(cent_df), value=TRUE),
-                   peak_from)
-  y_data <- cent_df[[y_name]]
-  x_data <- cent_df[,ncol(cent_df)]
-  x_name <- colnames(cent_df)[ncol(cent_df)]
+  #the median column, matched exactly (".*_0.5" also matched cent_0.55)
+  y_name <- if (is.null(peak_from)) grep("^cent_0\\.5$", colnames(cent_df), value = TRUE)
+            else peak_from
+  if (length(y_name) != 1 || !y_name %in% colnames(cent_df))
+    stop("can't find the column to take the peak of: pass `peak_from`, or include ",
+         "the median (cent_0.5)", call. = FALSE)
   
-  df <- data.frame("x" = x_data, "y" = y_data)
+  df <- data.frame("x" = cent_df[[x_name]], "y" = cent_df[[y_name]])
   peak_df <- df[which.max(df$y), ]
   
   names(peak_df)[names(peak_df) == "x"] <- x_name
   
   return(peak_df)
 
+}
+
+# ---- internal: the x column of a centile/sigma data frame --------------------
+# `x_var` when given; otherwise the last column, which is where
+# centile_fan_values() and sigma_values() put it.
+#' @keywords internal
+#' @noRd
+.x_col <- function(df, x_var = NULL) {
+  if (is.null(x_var)) return(colnames(df)[ncol(df)])
+  if (!x_var %in% colnames(df)) stop("`x_var` '", x_var, "' is not a column", call. = FALSE)
+  x_var
 }
 
 #' Get Centile Derivative
@@ -423,22 +401,21 @@ age_at_peak <- function(cent_df, peak_from=NULL){
 #' Takes output of `centile_fan_values()` and finds derivatives of centile fans at each
 #' factor level (using lapply).
 #' 
+#' @param x_var (optional) name of the x column. Defaults to the last column.
 #' @param cent_df dataframe output by `centile_fan_values()`
 #' 
 #' @returns dataframe
 #' 
 #' @importFrom pracma gradient
 #' @export
-get_derivatives <- function(cent_df){
+get_derivatives <- function(cent_df, x_var = NULL){
   
-  #`cent_df[,cnt]` needs data.frame indexing; a data.table looks `cnt` up as a
-  #column name instead
   cent_df <- .as_plain_df(cent_df)
   
   #separate centile columns from x-var column
-  cnt <- ncol(cent_df)
-  cent_data <- cent_df[,-cnt, drop=FALSE]
-  x_data <- cent_df[,cnt]
+  x_name <- .x_col(cent_df, x_var)
+  cent_data <- cent_df[, setdiff(colnames(cent_df), x_name), drop=FALSE]
+  x_data <- cent_df[[x_name]]
   
   #apply deriv fun across dataframe
   df <- sapply(cent_data, pracma::gradient, x_data)
@@ -449,7 +426,6 @@ get_derivatives <- function(cent_df){
 
 
   #add x data
-  x_name <- colnames(cent_df)[ncol(cent_df)]
   df[[x_name]] <- x_data
   
   return(df)

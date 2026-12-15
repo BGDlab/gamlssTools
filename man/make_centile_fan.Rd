@@ -27,6 +27,7 @@ make_centile_fan(
   color_labels = waiver(),
   y_scale = NULL,
   x_scale = NULL,
+  title = NULL,
   ...
 )
 }
@@ -89,6 +90,8 @@ Requires \code{color_manual} or \code{point_color_manual}}
 \item{y_scale}{function to be applied to rescale dependent variable (y axis)}
 
 \item{x_scale}{function to be applied to rescale variable on x axis}
+
+\item{title}{plot title. Defaults to the name of the model object passed in.}
 
 \item{...}{(optional) any additional arguments}
 }

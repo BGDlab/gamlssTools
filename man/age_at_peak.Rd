@@ -4,13 +4,16 @@
 \alias{age_at_peak}
 \title{Get Age of Peak}
 \usage{
-age_at_peak(cent_df, peak_from = NULL)
+age_at_peak(cent_df, peak_from = NULL, x_var = NULL)
 }
 \arguments{
 \item{cent_df}{dataframe output by \code{centile_fan_values()}}
 
 \item{peak_from}{(optional) name of column in \code{df} that's maximum will define the peak. Otherwise,
 defaults to median centile ("cent_0.5")}
+
+\item{x_var}{(optional) name of the x column. Defaults to the last column, where
+\code{centile_fan_values()} and \code{sigma_values()} put it.}
 }
 \value{
 dataframe

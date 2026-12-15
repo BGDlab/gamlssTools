@@ -11,8 +11,30 @@ plot_centile_deriv(
   color_var,
   desiredCentiles = c(0.5),
   sim_grid_list = NULL,
+  title = NULL,
   ...
 )
+}
+\arguments{
+\item{gamlssModel}{gamlss model object}
+
+\item{df}{dataframe used to fit the gamlss model}
+
+\item{x_var}{continuous predictor (e.g. 'age') that will be plotted on the x axis}
+
+\item{color_var}{(optional) categorical predictor (e.g. 'sex') that will be used to determine the color of
+points/centile lines. Alternatively, you can average over each level of this variable
+to return a single set of centile lines (see \code{average_over}).}
+
+\item{desiredCentiles}{list of percentiles as values between 0 and 1 that will be
+calculated and returned. Defaults to c(0.01, 0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 0.95, 0.99),
+which returns the 1st percentile, 5th percentile, 10th percentile, etc.}
+
+\item{sim_grid_list}{(optional) output of \code{\link[=sim_grid]{sim_grid()}}}
+
+\item{title}{plot title. Defaults to the name of the model object passed in.}
+
+\item{...}{(optional) any additional arguments}
 }
 \value{
 ggplot object

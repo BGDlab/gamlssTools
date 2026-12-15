@@ -568,9 +568,7 @@ wp.taki<-function (object = NULL, xvar = NULL, resid = NULL, n.inter = 4,
   z_gap <- function(y, params, p_func, n_param, cent) {
     pr <- .centile_prob(y, params, p_func, n_param) #what centile does y correspond to?
     #same clamping score_centiles() uses, so 0/1 don't become infinite z
-    pr[!is.na(pr) & pr == 1] <- 0.99999999999999994
-    pr[!is.na(pr) & pr == 0] <- 0.0000000000000000000000001
-    abs(stats::qnorm(pr) - stats::qnorm(cent))
+    abs(centile_to_z(pr, warn = FALSE) - stats::qnorm(cent))
   }
 
   res <- stats::setNames(

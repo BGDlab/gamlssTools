@@ -4,6 +4,77 @@
 
 ################################################
 
+# ---- internal: centiles must be probabilities strictly inside (0, 1) ---------
+#' @keywords internal
+#' @noRd
+.check_centiles <- function(centiles) {
+  if (!is.numeric(centiles) || !length(centiles) || anyNA(centiles) ||
+      any(centiles <= 0 | centiles >= 1))
+    stop("`centiles` must be numbers strictly between 0 and 1 (0 and 1 are the ",
+         "infinite tails)", call. = FALSE)
+  invisible(centiles)
+}
+
+# ---- internal: average grid results across factor levels --------------------
+# Averages each value column elementwise across the per-level data frames; x is
+# kept as is, and must be the same in every grid, or the "average" would be of
+# values at different x. Note: an average of quantiles across levels is not the
+# quantile of the pooled (mixture) distribution.
+#' @keywords internal
+#' @noRd
+.average_grids <- function(result_list, x_var) {
+  x1 <- result_list[[1]][[x_var]]
+  same_x <- vapply(result_list, function(d) isTRUE(all.equal(d[[x_var]], x1)), logical(1))
+  if (!all(same_x))
+    stop("can't average over levels: their grids have different `", x_var, "` values. ",
+         "Build them with the same x (e.g. one sim_grid() call)", call. = FALSE)
+  vals <- setdiff(names(result_list[[1]]), x_var)
+  num  <- vapply(vals, function(v) all(vapply(result_list, function(d) is.numeric(d[[v]]),
+                                              logical(1))), logical(1))
+  stopifnot("every value column must be numeric to average" = all(num))
+  out <- result_list[[1]]
+  for (v in vals)
+    out[[v]] <- Reduce(`+`, lapply(result_list, `[[`, v)) / length(result_list)
+  out
+}
+
+#' Clamp centiles away from 0 and 1, symmetrically
+#'
+#' A centile of exactly 0 or 1 has an infinite z-score. `clamp_centiles()` moves
+#' centiles below \eqn{2^{-53}} or above \eqn{1 - 2^{-53}} (the largest double
+#' below 1) to those bounds, so z-scores are capped at about 8.21 in absolute
+#' value in both tails. Earlier versions moved only exact 0s and 1s, to `1e-25`
+#' and \eqn{1 - 2^{-53}}, which capped z at -10.4 below but 8.2 above.
+#'
+#' @param centiles numeric vector of centiles (probabilities); `NA` stays `NA`
+#' @param warn warn with the number of centiles clamped (default `TRUE`)
+#'
+#' @returns `clamp_centiles()`: `centiles`, clamped. `centile_to_z()`:
+#'   `qnorm()` of the clamped centiles.
+#'
+#' @examples
+#' clamp_centiles(c(0, 1e-20, 0.5, 1))
+#' centile_to_z(c(0, 0.5, 1))
+#' @export
+clamp_centiles <- function(centiles, warn = TRUE) {
+  eps <- 2^-53
+  lo <- !is.na(centiles) & centiles < eps
+  hi <- !is.na(centiles) & centiles > 1 - eps
+  n  <- sum(lo) + sum(hi)
+  if (warn && n > 0)
+    warning(n, " centile(s) within 2^-53 of 0 or 1 clamped (|z| capped at ",
+            round(stats::qnorm(1 - eps), 2), ")", call. = FALSE)
+  centiles[lo] <- eps
+  centiles[hi] <- 1 - eps
+  centiles
+}
+
+#' @rdname clamp_centiles
+#' @export
+centile_to_z <- function(centiles, warn = TRUE) {
+  stats::qnorm(clamp_centiles(centiles, warn = warn))
+}
+
 # ---- internal: value of the response at a single centile ---------------------
 # Given the response-scale parameters from predictAll()/.predictAll_nodata_gamlss()
 # (a named list or data.frame of mu/sigma/nu/tau), evaluate the family's quantile
@@ -142,6 +213,7 @@ centile_fan_values.gamlss <- function(gamlssModel,
                                       fit_data = NULL,
                                       average_over = FALSE,
                                       datafree = TRUE){
+  .check_centiles(centiles)
 
   #get dist type (e.g. GG, BCCG) and write out function
   fname <- gamlssModel$family[1]
@@ -190,11 +262,7 @@ centile_fan_values.gamlss <- function(gamlssModel,
     #confirm correct number
     stopifnot(length(centile_result_list) == length(sim_grid_list))
 
-    #stop if not all output numeric
-    df_is_numeric <- all(sapply(centile_result_list, function(tbl) {all(sapply(tbl, is.numeric))}))
-    stopifnot(df_is_numeric == TRUE)
-
-    avg_centile_df <- Reduce("+", centile_result_list)/length(centile_result_list)
+    avg_centile_df <- .average_grids(centile_result_list, x_var)
     average_result_list[["fanCentiles_average"]] <- avg_centile_df
 
     return(average_result_list)
@@ -215,6 +283,7 @@ centile_fan_values.gamlss2 <- function(gamlssModel,
                                        fit_data = NULL,
                                        average_over = FALSE,
                                        datafree = TRUE){
+  .check_centiles(centiles)
   # `datafree` doesn't apply: gamlss2 always predicts with its own predict()
 
   #get dist type (e.g. GG, BCCG) and write out function
@@ -263,11 +332,7 @@ centile_fan_values.gamlss2 <- function(gamlssModel,
     #confirm correct number
     stopifnot(length(centile_result_list) == length(sim_grid_list))
 
-    #stop if not all output numeric
-    df_is_numeric <- all(sapply(centile_result_list, function(tbl) {all(sapply(tbl, is.numeric))}))
-    stopifnot(df_is_numeric == TRUE)
-
-    avg_centile_df <- Reduce("+", centile_result_list)/length(centile_result_list)
+    avg_centile_df <- .average_grids(centile_result_list, x_var)
     average_result_list[["fanCentiles_average"]] <- avg_centile_df
 
     return(average_result_list)
@@ -709,15 +774,14 @@ score_centiles.gamlss <- function(gamlssModel, data, fit_data = NULL, standardiz
   centiles[in_idx]  <- in_centiles
   centiles[oos_idx] <- oos_centiles
 
-  #don't let centile = 1 or 0 (for z-scores)!
-  centiles[centiles == 1] <- 0.99999999999999994 #largest number w/o rounding to 1
-  centiles[centiles == 0] <- 0.0000000000000000000000001 #25 dec places
+  #don't let centile = 1 or 0 (for z-scores)! symmetric, |z| <= ~8.2
+  centiles <- clamp_centiles(centiles)
 
   if (standardize == FALSE){
     return(centiles)
   } else {
     #get 'z scores' from normed centiles - how z.score() does it
-    rqres <- qnorm(centiles)
+    rqres <- centile_to_z(centiles, warn = FALSE)
 
     #return dataframe
     out <- data.frame("centile" = centiles,
@@ -854,16 +918,15 @@ score_centiles.gamlss2 <- function(gamlssModel, data, fit_data = NULL, standardi
   centiles[in_idx]  <- in_centiles
   centiles[oos_idx] <- oos_centiles
 
-  #don't let centile = 1 or 0 (for z-scores)!
-  centiles[centiles == 1] <- 0.99999999999999994 #largest number w/o rounding to 1
-  centiles[centiles == 0] <- 0.0000000000000000000000001 #25 dec places
+  #don't let centile = 1 or 0 (for z-scores)! symmetric, |z| <= ~8.2
+  centiles <- clamp_centiles(centiles)
 
   if (standardize == FALSE){
     return(centiles)
   } else {
     #get 'z scores' from normed centiles - how z.score() does it
     out <- data.frame("centile" = centiles,
-                      "std_score" = qnorm(centiles))
+                      "std_score" = centile_to_z(centiles, warn = FALSE))
     return(out)
   }
 
@@ -968,11 +1031,7 @@ sigma_values.gamlss <- function(gamlssModel,
     #confirm correct number
     stopifnot(length(sig_result_list) == length(sim_grid_list))
 
-    #stop if not all output numeric
-    df_is_numeric <- all(sapply(sig_result_list, function(tbl) {all(sapply(tbl, is.numeric))}))
-    stopifnot(df_is_numeric == TRUE)
-
-    avg_sigma_df <- Reduce("+", sig_result_list)/length(sig_result_list)
+    avg_sigma_df <- .average_grids(sig_result_list, x_var)
     average_result_list[["sigma_average"]] <- avg_sigma_df
 
     return(average_result_list)
@@ -1023,11 +1082,7 @@ sigma_values.gamlss2 <- function(gamlssModel,
     #confirm correct number
     stopifnot(length(sig_result_list) == length(sim_grid_list))
 
-    #stop if not all output numeric
-    df_is_numeric <- all(sapply(sig_result_list, function(tbl) {all(sapply(tbl, is.numeric))}))
-    stopifnot(df_is_numeric == TRUE)
-
-    avg_sigma_df <- Reduce("+", sig_result_list)/length(sig_result_list)
+    avg_sigma_df <- .average_grids(sig_result_list, x_var)
     average_result_list[["sigma_average"]] <- avg_sigma_df
 
     return(average_result_list)

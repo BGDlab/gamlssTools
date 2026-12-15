@@ -74,7 +74,7 @@ test_that("data-dependent parametric terms are not data-free eligible", {
   # the dispatcher refuses rather than returning wrong numbers ...
   nd <- d[1:25, ]
   expect_error(.predict_params_gamlss(m, newdata = nd),
-               regexp = "can't be reconstructed without the original data")
+               regexp = "mu: poly\\(Age, 2\\).*fitting data")
 
   # ... and with the data supplied it still matches predictAll()
   free <- suppressWarnings(.predict_params_gamlss(m, newdata = nd, data = d))
@@ -175,4 +175,35 @@ test_that("offset() terms are not data-free eligible", {
   # no offset -> nothing found
   m3 <- gamlss::gamlss(Pheno ~ pb(Age) + Sex, data = d, family = "NO", trace = FALSE)
   expect_length(.offset_labels(m3), 0)
+})
+
+# ---- review regressions: whole-column functions; factor() terms ------------
+
+test_that("terms that look at the whole column are not data-free (allowlist)", {
+  set.seed(5)
+  d <- data.frame(Age = runif(200, 1, 20))
+  d$Pheno <- 5 + log(d$Age) + rnorm(200, 0, 0.5)
+  m <- gamlss::gamlss(Pheno ~ I(Age - mean(Age)), data = d, trace = FALSE)
+  expect_false(.datafree_eligible_gamlss(m))
+  expect_match(.datadep_labels(m), "mu: I\\(Age - mean\\(Age\\)\\)", fixed = FALSE)
+  expect_error(predict_params(m, d[1:10, ]), "whole fitting data")
+  f <- function(x) x * 2
+  m2 <- gamlss::gamlss(Pheno ~ f(Age), data = d, trace = FALSE)
+  expect_false(.datafree_eligible_gamlss(m2))
+  # pointwise transforms stay eligible
+  m3 <- gamlss::gamlss(Pheno ~ log(Age) + I(Age^2) + I(Age > 10), data = d, trace = FALSE)
+  expect_true(.datafree_eligible_gamlss(m3))
+})
+
+test_that("a factor() term rebuilds on newdata holding one level or a subset", {
+  set.seed(6)
+  d <- data.frame(Age = runif(300, 1, 20), g = sample(c("a", "b", "c"), 300, TRUE))
+  d$Pheno <- 5 + log(d$Age) + c(a = 0, b = 1, c = -1)[d$g] + rnorm(300, 0, 0.3)
+  m <- gamlss::gamlss(Pheno ~ Age + factor(g), data = d, trace = FALSE)
+  want <- function(nd) suppressWarnings(gamlss::predictAll(m, newdata = nd, data = d)$mu)
+  for (keep in list("b", c("b", "c"))) {
+    nd <- d[d$g %in% keep, ][1:20, ]
+    expect_equal(predict_params(m, nd, type = "response")$mu, unname(want(nd)),
+                 tolerance = 1e-8)
+  }
 })

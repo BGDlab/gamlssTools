@@ -80,7 +80,7 @@ plot_sigma <- function(gamlssModel, df, x_var,
   
   names(sigma_dfs) <- sub("sigma_", "", names(sigma_dfs)) #drop prefix
   
-  if (average_over==FALSE){
+  if (average_over == FALSE && !is.null(color_var)){
     #merge across levels of color_var
     merged_sigma_df <- bind_rows(sigma_dfs, .id = color_var)
     # Ensure color_var matches original data type
@@ -88,7 +88,7 @@ plot_sigma <- function(gamlssModel, df, x_var,
       merged_sigma_df[[color_var]] <- factor(merged_sigma_df[[color_var]], 
                                                levels = levels(df[[color_var]]))
     }
-  } else if (average_over == TRUE | is.null(color_var)) {
+  } else {
     merged_sigma_df <- sigma_dfs[[1]]
     
     #change average_over to TRUE to easily skip color selection
@@ -115,7 +115,7 @@ plot_sigma <- function(gamlssModel, df, x_var,
     
     #one level/averaged
     if (average_over==TRUE | is.null(color_var)){
-      merged_peak_df <- age_at_peak(merged_sigma_df, peak_from="sigma")
+      merged_peak_df <- age_at_peak(merged_sigma_df, peak_from="sigma", x_var=x_var)
       
       base_plot_obj <- base_plot_obj +
         geom_point(aes(x=.data[[x_var]], 
@@ -125,7 +125,7 @@ plot_sigma <- function(gamlssModel, df, x_var,
 
       #else list of dfs  
     } else {
-      peak_dfs <- lapply(sigma_dfs, age_at_peak, peak_from="sigma")
+      peak_dfs <- lapply(sigma_dfs, age_at_peak, peak_from="sigma", x_var=x_var)
       merged_peak_df <- bind_rows(peak_dfs, .id = color_var)
       
       base_plot_obj <- base_plot_obj +
@@ -142,10 +142,8 @@ plot_sigma <- function(gamlssModel, df, x_var,
   
   final_plot_obj <- base_plot_obj +
       axis_obj +
-      labs(title=deparse(substitute(pheno)))
-  
-  warnings()
-  
+      labs(title = pheno)
+
   return(final_plot_obj)
 }
 
@@ -179,7 +177,7 @@ plot_sigma <- function(gamlssModel, df, x_var,
 #' bias the interval slightly, since the resamples that fail to converge tend to be unusual ones.
 #' @param average_over logical indicating whether to average predicted centiles across each level of `color_var`.
 #' @param ci_type options for type of precentile CI to return. `pointwise` (default) calculates percentiles at 500 points
-#' along `x_var`. `sliding` does the same with a sliding window. `simultaneous` implements simultaneous CIs along `x_var`
+#' along `x_var`. `simultaneous` implements simultaneous CIs along `x_var`
 #' as described in Gao et al (doi: 10.3390/sym13071212).
 #' @param datafree logical. `TRUE` (default) rebuilds `gamlssModel` and the bootstrap models from their stored
 #' coefficients. `FALSE` predicts sigma with [gamlss::predictAll()] on `df` and each bootstrap model on its
@@ -203,7 +201,7 @@ plot_sigma_cis <- function(gamlssModel, df, x_var,
                            special_term = NULL,
                            boot_list = NULL,
                            average_over = FALSE,
-                           ci_type = c("pointwise", "sliding", "simultaneous"),
+                           ci_type = c("pointwise", "simultaneous"),
                            datafree = TRUE,
                            ...){
   ci_type <- match.arg(ci_type)

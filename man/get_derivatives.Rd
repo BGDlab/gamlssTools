@@ -4,10 +4,12 @@
 \alias{get_derivatives}
 \title{Get Centile Derivative}
 \usage{
-get_derivatives(cent_df)
+get_derivatives(cent_df, x_var = NULL)
 }
 \arguments{
 \item{cent_df}{dataframe output by \code{centile_fan_values()}}
+
+\item{x_var}{(optional) name of the x column. Defaults to the last column.}
 }
 \value{
 dataframe

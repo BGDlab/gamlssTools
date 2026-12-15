@@ -60,6 +60,14 @@
   structure(c(list(parameters = mod$parameters), vals), class = "gamlss")
 }
 
+# ---- internal: does a warning say the fit itself failed? ---------------------
+#' @keywords internal
+#' @noRd
+.is_fit_error_warning <- function(msg) {
+  grepl("\\berror\\b", msg, ignore.case = TRUE) &&
+    !grepl("standard error", msg, ignore.case = TRUE)
+}
+
 #' safe gamlss
 #' 
 #' gamlss() with more error handling
@@ -128,8 +136,10 @@ safe_gamlss <- function(...) {
       invokeRestart("muffleWarning")
     }
     
-    # Anything reporting an "Error" means the fit is already gone - promote it
-    if (grepl("Error", w$message, ignore.case = TRUE)) {
+    # A warning reporting an error means the fit is already gone - promote it.
+    # Whole word only, and not "standard error(s)", which is about the summary,
+    # not the fit (e.g. "standard errors could not be computed")
+    if (.is_fit_error_warning(w$message)) {
       # Turn this warning into an error
       stop(simpleError(w$message))
     }

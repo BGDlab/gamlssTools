@@ -16,8 +16,9 @@ centile_fan_resid(
   average_over = FALSE,
   sim_grid_list = NULL,
   show_points = TRUE,
-  label_centiles = TRUE,
+  label_centiles = c("label", "legend", "none"),
   resid_effect,
+  title = NULL,
   ...
 )
 }
@@ -46,12 +47,19 @@ which returns the 1st percentile, 5th percentile, 10th percentile, etc.}
 \item{average_over}{logical indicating whether to average predicted centiles across each level of \code{color_var}.
 Defaults to \code{FALSE}, which will plot a different colored centile fan for each level of \code{color_var}.}
 
+\item{sim_grid_list}{(optional) output of \code{\link[=sim_grid]{sim_grid()}}}
+
 \item{show_points}{logical indicating whether to plot data points below centile fans. Defaults to \code{TRUE}}
 
 \item{label_centiles}{label the percentile corresponding to each centile line(\code{label}), map thickness in legend(\code{legend}), or neither(\code{none}).
 Defaults to \code{label}.}
 
-\item{resid_effect}{lname of variable(s) who's estimated effects are to be removed from points}
+\item{resid_effect}{name(s) of the predictor variable(s) whose estimated effects are removed from the points
+(held at their mean/mode, see \code{\link[=remove_effects]{remove_effects()}})}
+
+\item{title}{plot title. Defaults to the name of the model object passed in.}
+
+\item{...}{(optional) any additional arguments}
 
 \item{sim_data_list}{optional argument that takes the output of \code{sim_data()}. Can be useful when you're plotting
 many models fit on the same dataframe}

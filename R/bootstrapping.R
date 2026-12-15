@@ -40,6 +40,26 @@ bootstrap_gamlss <- function(gamlssModel, df=NULL, B=100,
   UseMethod("bootstrap_gamlss")
 }
 
+# ---- internal: the levels left out, one per LOSO refit -----------------------
+#' @keywords internal
+#' @noRd
+.loso_levels <- function(df, group_var) {
+  stopifnot("Please provide single grouping var" = length(group_var) == 1,
+            "`group_var` is not a column of the data" = group_var %in% names(df))
+  g <- df[[group_var]]
+  if (is.factor(g)) levels(droplevels(g)) else sort(unique(g[!is.na(g)]))
+}
+
+# ---- internal: report refits that errored (dropped by .errorhandling) -------
+#' @keywords internal
+#' @noRd
+.report_failed_boots <- function(mod_list, B) {
+  if (length(mod_list) < B)
+    warning(B - length(mod_list), " of ", B, " bootstrap refits failed and were dropped",
+            call. = FALSE)
+  mod_list
+}
+
 #' @export
 #' @importFrom foreach %dopar%
 bootstrap_gamlss.gamlss <- function(gamlssModel, df=NULL, B=100, 
@@ -56,9 +76,12 @@ bootstrap_gamlss.gamlss <- function(gamlssModel, df=NULL, B=100,
     df <- eval(gamlssModel$call$data)
   }
 
-  #get gamlss model to refit
+  #get gamlss model to refit, with the fit's own control settings (n.cyc etc.),
+  #silenced
   mod_call <- as.call(gamlssModel$call)
-  mod_call$control <- gamlss.control(trace = FALSE)
+  ctl <- if (is.null(gamlssModel$control)) gamlss::gamlss.control() else gamlssModel$control
+  ctl$trace <- FALSE
+  mod_call$control <- ctl
   
   #def subfunction for bayesian bootstrapping - taken from gamlss.foreach::BayesianBoot()
   rFun <- function(n) {
@@ -69,50 +92,50 @@ bootstrap_gamlss.gamlss <- function(gamlssModel, df=NULL, B=100,
     g
   }
   
-  #if LOSO, update B to be the number of studies (or other groups)
+  #if LOSO, one refit per level of the grouping var, each leaving that level out
+  loso_levels <- NULL
   if (type == "LOSO") {
-    stopifnot("Please provide single grouping var" = length(group_var) == 1) #make sure ONE arg provided
-    B <- length(unique(df[[group_var]]))
-    print(paste("Updating # bootstrapped samples to", B, "to match unique levels of", group_var))
+    loso_levels <- .loso_levels(df, group_var)
+    B <- length(loso_levels)
+    message("Updating # bootstrapped samples to ", B, " to match unique levels of ", group_var)
   }
+  if (type == "bayes") {
+    if (stratify == TRUE | !is.null(group_var)) {
+      message("Stratified Bayesian bootstrapping not implemented, ignoring")
+    }
+    warning("Unclear if/how weighting necessary for Bayesian bootstrapping will impact 'predict' functions. Use with caution!",
+            call. = FALSE)
+  }
+  if (type == "LOSO" && stratify == TRUE) message("Stratified LOSO not implemented, ignoring")
+  if (type == "resample" && stratify == FALSE && !is.null(group_var))
+    warning("'stratify' == FALSE, ignoring 'group_var' = ", group_var, call. = FALSE)
+  if (type == "resample" && stratify == TRUE)
+    stopifnot("Please provide grouping var" = !is.null(group_var))
   
   #attempting to parallelize, using formatting from gamlss.foreach for now
-  mod_list <- foreach::foreach(i=1:B, .packages=c("gamlss")) %dopar%
+  mod_list <- foreach::foreach(i=1:B, .packages=c("gamlss", "dplyr"), .errorhandling = "remove") %dopar%
     {
       if (type == "resample") {
         if (stratify == FALSE) {
-          #warn if group_var is listed
-          if (!is.null(group_var)) {
-            warning(paste("'stratify'== FALSE, ignoring 'group_var' = ", group_var))
-          }
           #simple bootstrapping
           bootstrap_df <- df[sample(nrow(df), nrow(df), replace = TRUE), ]
           
         } else if (stratify == TRUE) {
           #bootstrap within study
-          stopifnot("Please provide grouping var" = !is.null(group_var)) #make sure args provided
           bootstrap_df <- df %>%
             slice_sample(prop=1, by=!!group_var, replace=TRUE)
         }
         
       } else if (type == "bayes") {
-        if (stratify == TRUE | !is.null(group_var)) {
-          message("Stratified Bayesian bootstrapping not implemented, ignoring")
-        }
-        warning("Unclear if/how weighting necessary for Bayesian bootstrapping will impact 'predict' functions. Use with caution!")
         #bootstrap weights & pass original data
         b_weights <- rFun(nrow(df)) * nrow(df)
         mod_call$weights <- b_weights
         bootstrap_df <- df
         
       } else if (type == "LOSO") {
-        if (stratify == TRUE) {
-          message("Stratified LOSO not implemented, ignoring")
-        }
         #drop one study/group at a time
-        drop_level <- unique(df[[group_var]][i])
-        bootstrap_df <- df %>%
-          dplyr::filter(!!group_var != drop_level)
+        #(inline, not a package helper: PSOCK workers don't load gamlssTools)
+        bootstrap_df <- df[!(df[[group_var]] %in% loso_levels[i]), , drop = FALSE]
       }
       
       mod_call$data <- bootstrap_df
@@ -123,9 +146,7 @@ bootstrap_gamlss.gamlss <- function(gamlssModel, df=NULL, B=100,
     }
   
   #warn about any failed models
-  if (length(mod_list) < B) {
-    message(paste(B - length(mod_list), "bootstraps failed"))
-  }
+  .report_failed_boots(mod_list, B)
   
   return(mod_list)
   
@@ -161,32 +182,41 @@ bootstrap_gamlss.gamlss2 <- function(gamlssModel, df=NULL, B=100,
     g
   }
   
-  #if LOSO, update B to be the number of studies (or other groups)
+  #if LOSO, one refit per level of the grouping var, each leaving that level out
+  loso_levels <- NULL
   if (type == "LOSO") {
-    stopifnot("Please provide single grouping var" = length(group_var) == 1) #make sure ONE arg provided
-    B <- length(unique(df[[group_var]]))
-    print(paste("Updating # bootstrapped samples to", B, "to match unique levels of", group_var))
+    loso_levels <- .loso_levels(df, group_var)
+    B <- length(loso_levels)
+    message("Updating # bootstrapped samples to ", B, " to match unique levels of ", group_var)
   }
+  if (type == "bayes") {
+    if (stratify == TRUE | !is.null(group_var)) {
+      message("Stratified Bayesian bootstrapping not implemented, ignoring")
+    }
+    warning("Unclear if/how weighting necessary for Bayesian bootstrapping will impact 'predict' functions. Use with caution!",
+            call. = FALSE)
+  }
+  if (type == "LOSO" && stratify == TRUE) message("Stratified LOSO not implemented, ignoring")
+  if (type == "resample" && stratify == FALSE && !is.null(group_var))
+    warning("'stratify' == FALSE, ignoring 'group_var' = ", group_var, call. = FALSE)
+  if (type == "resample" && stratify == TRUE)
+    stopifnot("Please provide grouping var" = !is.null(group_var))
   
   #attempting to parallelize, using formatting from gamlss.foreach for now
   mod_list <- foreach::foreach(
     i = 1:B,
     .packages = c("gamlss2", "dplyr"),
-    .export   = c("df", "mod_formula", "mod_fam", "rFun")
+    .export   = c("df", "mod_formula", "mod_fam", "rFun", "loso_levels"),
+    .errorhandling = "remove"
   ) %dopar%
     {
       if (type == "resample") {
         if (stratify == FALSE) {
-          #warn if group_var is listed
-          if (!is.null(group_var)) {
-            warning(paste("'stratify'== FALSE, ignoring 'group_var' = ", group_var))
-          }
           #simple bootstrapping
           bootstrap_df <- df[sample(nrow(df), nrow(df), replace = TRUE), ]
 
         } else if (stratify == TRUE) {
           #bootstrap within study
-          stopifnot("Please provide grouping var" = !is.null(group_var)) #make sure args provided
           bootstrap_df <- df %>%
             slice_sample(prop=1, by=!!group_var, replace=TRUE)
         }
@@ -194,10 +224,6 @@ bootstrap_gamlss.gamlss2 <- function(gamlssModel, df=NULL, B=100,
         args <- list(formula = mod_formula, data = bootstrap_df, family = mod_fam)
 
       } else if (type == "bayes") {
-        if (stratify == TRUE | !is.null(group_var)) {
-          message("Stratified Bayesian bootstrapping not implemented, ignoring")
-        }
-        warning("Unclear if/how weighting necessary for Bayesian bootstrapping will impact 'predict' functions. Use with caution!")
         
         #bootstrap weights & pass original data
         mod_weights <- rFun(nrow(df)) * nrow(df)
@@ -206,13 +232,9 @@ bootstrap_gamlss.gamlss2 <- function(gamlssModel, df=NULL, B=100,
         args <- list(formula = mod_formula, data = bootstrap_df, family = mod_fam, weights = mod_weights)
 
       } else if (type == "LOSO") {
-        if (stratify == TRUE) {
-          message("Stratified LOSO not implemented, ignoring")
-        }
         #drop one study/group at a time
-        drop_level <- unique(df[[group_var]][i])
-        bootstrap_df <- df %>%
-          dplyr::filter(!!group_var != drop_level)
+        #(inline, not a package helper: PSOCK workers don't load gamlssTools)
+        bootstrap_df <- df[!(df[[group_var]] %in% loso_levels[i]), , drop = FALSE]
 
         args <- list(formula = mod_formula, data = bootstrap_df, family = mod_fam)
       }
@@ -222,9 +244,7 @@ bootstrap_gamlss.gamlss2 <- function(gamlssModel, df=NULL, B=100,
     }
 
   #warn about any failed models
-  if (length(mod_list) < B) {
-    message(paste(B - length(mod_list), "bootstraps failed"))
-  }
+  .report_failed_boots(mod_list, B)
 
   return(mod_list)
 
@@ -570,6 +590,8 @@ peak_ci <- function(boot_list,
                     datafree = TRUE){
   stopifnot(interval > 0 && interval < 1)
   moment <- match.arg(moment)
+  if (moment == "sigma")
+    stop("peak_ci() is implemented for moment = \"mu\" only", call. = FALSE)
   boot_list <- .boot_converged(boot_list)
   
   #simulate SINGLE df to calculate centiles from
@@ -598,7 +620,7 @@ peak_ci <- function(boot_list,
     stopifnot(length(boot_list) == length(cent_boot_list))
     
     #get peak ages
-    peak_list <- purrr:::map(cent_boot_list, ~ map(.x, age_at_peak))
+    peak_list <- purrr::map(cent_boot_list, ~ purrr::map(.x, age_at_peak, x_var = x_var))
 
     #merge across each bootstrap sample, w/in factor_var as necessary
       print(paste("merging within", factor_var))
@@ -609,9 +631,6 @@ peak_ci <- function(boot_list,
       #check number of factor levels
       stopifnot(length(peak_list2) == length(cent_boot_list[[1]]))
     
-    #for sigma, estimate ???
-  } else if (moment == "sigma"){
-    print("help, not implemented yet")
   }
   
   peak_ci_list <- lapply(peak_list2, function(df){
@@ -670,7 +689,9 @@ ci_diffs <- function(ci_list){
   
   ci_df <- bind_rows(ci_list, .id = "factor") %>%
     select(-any_of("y")) %>% #drop y if calculating peak cis
-    tidyr:::pivot_wider(names_from="factor", values_from = c("lower", "med", "upper")) %>%
+    #simultaneous CIs carry no `med` column, so pivot whichever bounds are present
+    tidyr::pivot_wider(names_from="factor",
+                       values_from = dplyr::any_of(c("lower", "med", "upper"))) %>%
     #ranges overlap when the larger lower bound is <= the smaller upper bound
     #https://stackoverflow.com/questions/3269434/whats-the-most-efficient-way-to-test-if-two-ranges-overlap
     mutate(overlap = pmax(lower_A, lower_B) <= pmin(upper_A, upper_B),

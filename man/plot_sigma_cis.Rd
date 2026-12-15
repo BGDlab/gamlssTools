@@ -18,7 +18,7 @@ plot_sigma_cis(
   special_term = NULL,
   boot_list = NULL,
   average_over = FALSE,
-  ci_type = c("pointwise", "sliding", "simultaneous"),
+  ci_type = c("pointwise", "simultaneous"),
   datafree = TRUE,
   ...
 )
@@ -61,7 +61,7 @@ bias the interval slightly, since the resamples that fail to converge tend to be
 \item{average_over}{logical indicating whether to average predicted centiles across each level of \code{color_var}.}
 
 \item{ci_type}{options for type of precentile CI to return. \code{pointwise} (default) calculates percentiles at 500 points
-along \code{x_var}. \code{sliding} does the same with a sliding window. \code{simultaneous} implements simultaneous CIs along \code{x_var}
+along \code{x_var}. \code{simultaneous} implements simultaneous CIs along \code{x_var}
 as described in Gao et al (doi: 10.3390/sym13071212).}
 
 \item{datafree}{logical. \code{TRUE} (default) rebuilds \code{gamlssModel} and the bootstrap models from their stored

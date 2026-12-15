@@ -345,14 +345,10 @@ drop1_all <- function(gamlssModel, list = c("mu", "sigma"), fit_data, name = NA,
   }
 
   # gamlss::drop1() refits every reduced model by re-evaluating the model's call,
-  # which resolves the fitting data BY NAME in the global environment, so point the 
-  # model's call at a private global binding of fit_data for the duration of the 
-  # call and clean up on exit.
+  # so embed fit_data in the call itself (by value): the refits then find it
+  # wherever they are evaluated, with nothing written to the global environment
   if (!missing(fit_data)) {
-    .fitdata_nm <- "..drop1_all_fit_data.."
-    gamlssModel$call$data <- as.name(.fitdata_nm)
-    assign(.fitdata_nm, fit_data, envir = globalenv())
-    on.exit(rm(list = .fitdata_nm, envir = globalenv()), add = TRUE)
+    gamlssModel$call$data <- fit_data
   }
 
   df <- data.frame("Model"=character(),
@@ -364,7 +360,14 @@ drop1_all <- function(gamlssModel, list = c("mu", "sigma"), fit_data, name = NA,
                    "Moment"=character())
 
   for (m in list){
-    print(paste("drop1 from", m))
+    #nothing to drop from a parameter the model lacks, or an intercept-only one
+    fo <- gamlssModel[[paste0(m, ".formula")]]
+    if (!m %in% gamlssModel$parameters || is.null(fo) ||
+        !length(attr(stats::terms(fo), "term.labels"))) {
+      message("skipping ", m, ": no terms to drop")
+      next
+    }
+    message("drop1 from ", m)
     drop.obj<-drop1(gamlssModel, what = m, ...)
     df2 <- drop.obj %>%
       as.data.frame() %>%
@@ -688,73 +691,49 @@ trunc_coverage <- function(df,
                         breaks = 20,
                         n_min = 5,
                         max_loops = 10) {
+  stopifnot(all(vars %in% names(df)), breaks >= 2, n_min >= 1, max_loops >= 0)
+  #bin of each row for one var (no columns added, so the user's data is untouched)
+  bins <- function(x) cut(x, breaks = breaks, labels = FALSE)
+
   n_loops <- 0
-  
-  # Initial grouping
-  df <- df %>%
-    mutate(across(all_of(vars), ~cut(.x, breaks = breaks, labels = FALSE), .names = "group_{.col}"))
-  
   while (TRUE) {
-    # Check coverage for all variables
-    group_counts <- sapply(vars, function(var) {
-      first_grp <- sum(df[[paste0("group_", var)]] == 1, na.rm = TRUE)
-      last_grp <- sum(df[[paste0("group_", var)]] == breaks, na.rm = TRUE)
-      return(c(first_grp, last_grp))
-    })
-    
-    colnames(group_counts) <- vars
-    print("Current group counts:")
-    print(group_counts)
-    
+    # Check coverage of the first and last bin of every variable
+    group_counts <- vapply(vars, function(var) {
+      g <- bins(df[[var]])
+      c(first = sum(g == 1, na.rm = TRUE), last = sum(g == breaks, na.rm = TRUE))
+    }, numeric(2))
+    message("Current group counts:\n", paste(utils::capture.output(print(group_counts)),
+                                             collapse = "\n"))
+
     # Find vars that need filtering
     to_remove <- vars[apply(group_counts, 2, function(x) any(x < n_min))]
-    
-    if (length(to_remove) == 0 ){ 
-      break  # Stop if all vars have sufficient coverage or max loops reached
-    } 
-    stopifnot(n_loops <= max_loops)
-    
+    if (length(to_remove) == 0) break
+    if (n_loops >= max_loops)
+      stop("trunc_coverage() reached max_loops = ", max_loops, " with sparse end bins ",
+           "still in: ", paste(to_remove, collapse = ", "), ". Raise `max_loops`, or ",
+           "lower `breaks`/`n_min`", call. = FALSE)
+
     for (var in to_remove) {
-      grp_var <- paste0("group_", var)
-      first_grp <- group_counts[1, var]
-      last_grp <- group_counts[2, var]
-      
-      if (first_grp < n_min) {
-        print(paste("Removing first group for", var))
-        drop_n <- ceiling(unname(first_grp)/2)
-        df <- df %>% 
-          arrange(!!sym(var)) %>%
-          mutate(id = row_number()) %>%
-          #keep all but drop_n rows or other group vars
-          filter(!(id <= drop_n & !!sym(grp_var) == 1)) %>%
-          select(!id)
+      x <- df[[var]]
+      g <- bins(x)
+      drop <- integer(0)
+      if (group_counts["first", var] < n_min) {
+        message("Removing first group for ", var)
+        #the ceiling(half) smallest values of the sparse first bin
+        idx  <- which(g == 1)
+        drop <- c(drop, idx[order(x[idx])][seq_len(ceiling(length(idx) / 2))])
       }
-      
-      if (last_grp < n_min) {
-        print(paste("Removing last group for", var))
-        drop_n <- ceiling(unname(last_grp)/2)
-        last_row <- nrow(df) - drop_n
-        df <- df %>% 
-          arrange(!!sym(var)) %>%
-          mutate(id = row_number()) %>%
-          #keep all but drop_n rows or other group vars
-          filter(!(id >= last_row & !!sym(grp_var) == breaks)) %>%
-          select(!id)
-        
+      if (group_counts["last", var] < n_min) {
+        message("Removing last group for ", var)
+        idx  <- which(g == breaks)
+        drop <- c(drop, idx[order(x[idx], decreasing = TRUE)][seq_len(ceiling(length(idx) / 2))])
       }
+      if (length(drop)) df <- df[-unique(drop), , drop = FALSE]
     }
-    
-    # Update group assignments after row removals
-    df <- df %>%
-      mutate(across(all_of(vars), ~cut(.x, breaks = breaks, labels = FALSE), .names = "group_{.col}"))
     n_loops <- n_loops + 1
   }
-  
-  # Drop temporary grouping columns
-  print(paste("Rows remaining after iteration", n_loops, ":", nrow(df)))
-  
-  df <- df %>% select(-starts_with("group_"))
-  
+
+  message("Rows remaining after iteration ", n_loops, ": ", nrow(df))
   return(df)
 }
 

@@ -19,8 +19,9 @@ plot_centile_cis(
   special_term = NULL,
   boot_list = NULL,
   average_over = FALSE,
-  ci_type = "simultaneous",
+  ci_type = c("pointwise", "simultaneous"),
   datafree = TRUE,
+  title = NULL,
   ...
 )
 }
@@ -69,6 +70,10 @@ Defaults to \code{FALSE}, which will plot a different colored centile fan for ea
 \item{datafree}{logical. \code{TRUE} (default) rebuilds \code{gamlssModel} and the bootstrap models from their stored
 coefficients. \code{FALSE} predicts the centile line with \code{\link[gamlss:predict.gamlss]{gamlss::predictAll()}} on \code{df} and each bootstrap model
 on its own bootstrap sample.}
+
+\item{title}{plot title. Defaults to the name of the model object passed in.}
+
+\item{...}{(optional) any additional arguments}
 }
 \value{
 ggplot object

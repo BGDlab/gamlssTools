@@ -214,6 +214,12 @@ test_that("safe_gamlss() promotes only the warnings that mean the fit is bad", {
   expect_error(call_with(function(...) { warning("an ERROR occurred"); good }),
                "ERROR occurred")
 
+  # "standard errors" is about the summary, not the fit: not promoted
+  expect_warning(m <- call_with(function(...) {
+    warning("standard errors could not be computed"); good }), "standard errors")
+  expect_s3_class(m, "gamlss")
+  expect_false(.is_fit_error_warning("terrors of the deep"))
+
   # anything else is just a warning: the model is still returned
   expect_warning(m <- call_with(function(...) { warning("just so you know"); good }),
                  "just so you know")

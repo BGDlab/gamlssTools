@@ -34,10 +34,12 @@
 #' @param show_points logical indicating whether to plot data points below centile fans. Defaults to `TRUE`
 #' @param label_centiles label the percentile corresponding to each centile line(`label`), map thickness in legend(`legend`), or neither(`none`). 
 #' Defaults to `label`.
-#' @param resid_effect lname of variable(s) who's estimated effects are to be removed from points
+#' @param resid_effect name(s) of the predictor variable(s) whose estimated effects are removed from the points
+#' (held at their mean/mode, see [remove_effects()])
 #' 
 #' @returns ggplot object
 #' 
+#' @inheritParams make_centile_fan
 #' @export
 centile_fan_resid <- function(gamlssModel, df, x_var, 
                                    color_var=NULL,
@@ -49,44 +51,19 @@ centile_fan_resid <- function(gamlssModel, df, x_var,
                                    average_over = FALSE,
                                    sim_grid_list = NULL,
                                    show_points = TRUE,
-                                   label_centiles = TRUE,
+                                   label_centiles = c("label", "legend", "none"),
                                    resid_effect,
-                                   ...){
-  
-  stopifnot(resid_effect %in% list_predictors(gamlssModel))
-  
-  #if point effects not provided, recreate
-  if (show_points == TRUE){
-    
-    #list smooth coefficients in mu, look for random effects/smooths
-    mu_coef_sm <- gamlssModel[["mu.s"]] %>% colnames()
+                                   title = NULL,
+                             ...){
+  if (is.null(title)) title <- paste(deparse(substitute(gamlssModel)), collapse = "")
+  label_centiles <- match.arg(label_centiles)
 
-    #subfunction with help from ChatGPT to match
-    #with smooth mu coeff as needed
-    update_strings <- function(strings, substrings) {
-      # Initialize a vector to store the results (same length as substrings)
-      results <- substrings
-      
-      # Loop over each substring
-      for (i in seq_along(substrings)) {
-        # Check if the substring is found in any of the strings
-        matched_strings <- strings[grepl(substrings[i], strings, ignore.case = TRUE)]
-        
-        # If there's at least one match, replace the substring with the first match
-        if (length(matched_strings) > 0) {
-          results[i] <- matched_strings[1]  # or concatenate matched_strings if needed
-        }
-      }
-      return(results)
-    }
-    
-    remove_point_effect <- update_strings(mu_coef_sm, resid_effect)
-    
-    if(length(remove_point_effect) < 1){
-      warning("No effects found in mu, not residualizing data points")
-    }
-  }
-  
+  #remove_effects() works on columns, so resid_effect must name model predictors
+  bad <- setdiff(resid_effect, list_predictors(gamlssModel))
+  if (length(bad))
+    stop("`resid_effect` must name predictors of the model; not found: ",
+         paste(bad, collapse = ", "), call. = FALSE)
+
   plot <- make_centile_fan(gamlssModel, df, x_var, 
                            color_var = color_var,
                            get_peaks = get_peaks,
@@ -96,7 +73,8 @@ centile_fan_resid <- function(gamlssModel, df, x_var,
                            sim_grid_list = sim_grid_list,
                            show_points = show_points,
                            label_centiles = label_centiles,
-                           remove_point_effect = remove_point_effect,
+                           remove_point_effect = if (show_points) resid_effect,
+                           title = title,
                            ...)
   return(plot)
 }
@@ -107,13 +85,16 @@ centile_fan_resid <- function(gamlssModel, df, x_var,
 #' 
 #' @returns ggplot object
 #' 
+#' @inheritParams make_centile_fan
 #' @export
 centile_fan_minimal <- function(gamlssModel, df, x_var, 
                               color_var=NULL,
                               desiredCentiles = c(0.05, 0.5, 0.95),
                               average_over = FALSE,
                               sim_grid_list = NULL,
-                              ...){
+                              title = NULL,
+                             ...){
+  if (is.null(title)) title <- paste(deparse(substitute(gamlssModel)), collapse = "")
 
   plot <- make_centile_fan(gamlssModel, df, x_var, 
                            color_var = color_var,
@@ -125,6 +106,7 @@ centile_fan_minimal <- function(gamlssModel, df, x_var,
                            show_points = FALSE,
                            label_centiles = "none",
                            remove_point_effect = NULL,
+                           title = title,
                            ...)
   return(plot)
 }
@@ -210,12 +192,15 @@ centile_fan_brainchart <- function(gamlssModel, df, x_var ="logAge",
 #' iris_model <- gamlss(formula = Sepal.Width ~ Sepal.Length + Species, sigma.formula = ~ Sepal.Length, data=iris, family=BCCG)
 #' plot_centile_deriv(iris_model, iris, "Sepal.Length", "Species")
 #' 
+#' @inheritParams make_centile_fan
 #' @export
 plot_centile_deriv <- function(gamlssModel, df, x_var, 
                                  color_var,
                                  desiredCentiles = c(0.5),
                                  sim_grid_list = NULL,
-                                 ...){
+                                 title = NULL,
+                             ...){
+  if (is.null(title)) title <- paste(deparse(substitute(gamlssModel)), collapse = "")
   
   plot <- make_centile_fan(gamlssModel, df, x_var, 
                            color_var = color_var,
@@ -228,6 +213,7 @@ plot_centile_deriv <- function(gamlssModel, df, x_var,
                            remove_point_effect = NULL,
                            color_manual = NULL,
                            get_derivs = TRUE,
+                           title = title,
                            ...)
   return(plot)
 }
@@ -274,6 +260,7 @@ plot_centile_deriv <- function(gamlssModel, df, x_var,
 #' iris_model <- gamlss(formula = Sepal.Width ~ Sepal.Length + Species, sigma.formula = ~ Sepal.Length, data=iris, family=BCCG)
 #' plot_centile_cis(iris_model, iris, "Sepal.Length", "Species", stratify=TRUE, boot_group_var="Species")
 #' 
+#' @inheritParams make_centile_fan
 #' @export
 plot_centile_cis <- function(gamlssModel, df, x_var, 
                              color_var,
@@ -287,9 +274,11 @@ plot_centile_cis <- function(gamlssModel, df, x_var,
                              special_term = NULL,
                              boot_list = NULL,
                              average_over = FALSE,
-                             ci_type = "simultaneous",
+                             ci_type = c("pointwise", "simultaneous"),
                              datafree = TRUE,
+                             title = NULL,
                              ...){
+  if (is.null(title)) title <- paste(deparse(substitute(gamlssModel)), collapse = "")
   ci_type <- match.arg(ci_type)
   opt_args_list <- list(...)
     #bootstrap models
@@ -330,6 +319,7 @@ plot_centile_cis <- function(gamlssModel, df, x_var,
                            remove_point_effect = NULL,
                            color_manual = NULL,
                            datafree = datafree,
+                           title = title,
                            ...)
   
   plot_full <- plot +
@@ -613,6 +603,7 @@ compare_centile_fans <- function(gamlssModel1, gamlssModel2, df, x_var,
 #' @param color_labels (optional) vector passed to `scale_discrete_manual()` to re-label levels of `color_var`.
 #' Requires `color_manual` or `point_color_manual`
 #' @param y_scale function to be applied to rescale dependent variable (y axis)
+#' @param title plot title. Defaults to the name of the model object passed in.
 #' @param x_scale function to be applied to rescale variable on x axis
 #' @param ... (optional) any additional arguments
 #' 
@@ -688,7 +679,9 @@ make_centile_fan <- function(gamlssModel, df, x_var,
                              color_labels = waiver(),
                              y_scale = NULL,
                              x_scale = NULL,
+                             title = NULL,
                              ...){
+  if (is.null(title)) title <- paste(deparse(substitute(gamlssModel)), collapse = "")
   
   #handle args
   opt_args_list <- list(...)
@@ -749,7 +742,7 @@ make_centile_fan <- function(gamlssModel, df, x_var,
   #get derivatives as needed
   if (get_derivs == TRUE){
     print("taking derivatives")
-    line_dfs <- lapply(centile_dfs, get_derivatives)
+    line_dfs <- lapply(centile_dfs, get_derivatives, x_var = x_var)
   } else {
     #rename centile dfs
     line_dfs <- centile_dfs
@@ -955,7 +948,7 @@ make_centile_fan <- function(gamlssModel, df, x_var,
   
   #add peak points as needed
   if (get_peaks == TRUE){
-    peak_dfs <- lapply(line_dfs, age_at_peak)
+    peak_dfs <- lapply(line_dfs, age_at_peak, x_var = x_var)
     
     if (!is.null(color_var) & average_over==FALSE){
       merged_peak_df <- bind_rows(peak_dfs, .id = color_var)
@@ -997,7 +990,7 @@ make_centile_fan <- function(gamlssModel, df, x_var,
   
   final_plot_obj <- base_plot_obj +
     axis_obj +
-    labs(title=deparse(substitute(gamlssModel))) +
+    labs(title = title) +
     ylab(pheno)
 
   #the averaged branch builds its aes from vectors (point_df[[x_var]]), so ggplot derives

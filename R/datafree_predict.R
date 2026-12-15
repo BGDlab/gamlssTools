@@ -55,14 +55,29 @@
   c(nm, unlist(lapply(as.list(e)[-1], .called_funs), use.names = FALSE))
 }
 
+# ---- internal: functions known to work row by row ----------------------------
+# A parametric term is rebuilt by evaluating it on `newdata` alone, which is
+# only right if each row's value depends on that row alone. This is an ALLOW
+# list: anything else -- poly(), ns(), scale(), cut(), mean(), a user function --
+# might look at the whole column (I(Age - mean(Age)) on a subset of rows gives
+# a different centring than in the fit), so a model using it is not data-free.
+#' @keywords internal
+#' @noRd
+.pointwise_funs <- c(
+  "(", "+", "-", "*", "/", "^", "%%", "%/%", ":", "I",
+  "log", "log2", "log10", "log1p", "exp", "expm1", "sqrt", "abs", "sign",
+  "sin", "cos", "tan", "round", "floor", "ceiling", "trunc", "pmin", "pmax",
+  "==", "!=", "<", ">", "<=", ">=", "&", "|", "!", "%in%", "ifelse",
+  "factor", "as.factor", "ordered", "relevel", "interaction",
+  "as.numeric", "as.integer", "as.character", "as.logical", "c"
+)
+
 # ---- internal: the data-dependent parametric terms in a fit ------------------
-# Returns them labelled "<parameter>: <term>", empty when there are none.
+# Returns them labelled "<parameter>: <term>", empty when there are none: every
+# parametric term that calls a function not in .pointwise_funs.
 #' @keywords internal
 #' @noRd
 .datadep_labels <- function(object, drop.term = NULL) {
-  #parametric funs that are fit on whole data/can't be datafree
-  datadep_funs <- c("poly", "ns", "bs", "scale", "cut")
-
   out <- character()                                   
   for (p in object$parameters) {                       
     fo <- object[[paste0(p, ".formula")]]       
@@ -74,11 +89,11 @@
       # parse the term label; plain covariates are fine
       e <- tryCatch(str2lang(lab), error = function(err) NULL)
       if (is.null(e) || !is.call(e)) next
-      #screen funs called against list of those that can't be fit datafree
-      if (!any(.called_funs(e) %in% datadep_funs)) next
+      # every function called must be known to be pointwise
+      if (all(.called_funs(e) %in% .pointwise_funs)) next
       # ignore drop.term
       if (!is.null(drop.term) && drop.term %in% all.vars(e)) next
-      out <- c(out, paste0(p, ": ", lab)) #record offending fun by parameter
+      out <- c(out, paste0(p, ": ", lab)) #record offending term by parameter
     }
   }
   out
@@ -290,6 +305,13 @@
   }
   # keep rows with NA covars so output stays aligned with newdata
   mf  <- stats::model.frame(p_formula, newdata, na.action = stats::na.pass)
+  # factors built inside the formula (factor(Sex), relevel(g, "b")) are keyed in
+  # xlevels by that expression, not a column: give them the training levels
+  # here, or a newdata with fewer levels is coded against the wrong baseline
+  for (v in setdiff(intersect(names(xlev), names(mf)), names(newdata)))
+    if (is.factor(mf[[v]]) || is.character(mf[[v]]))
+      mf[[v]] <- factor(as.character(mf[[v]]), levels = xlev[[v]],
+                        ordered = is.ordered(mf[[v]]))
   # rebuild each factor with the coding it was FITTED with (see .contrasts_gamlss())
   fvars <- Filter(function(v) is.factor(mf[[v]]), intersect(names(xlev), names(mf)))
   if (length(fvars)) {
@@ -445,6 +467,12 @@
                   paste(miss, collapse = "; "), ". Supply the original fitting data ",
                   "(e.g. `fit_data`), include the by variable as a linear term, or ",
                   "sanitize_gamlss() the model with `fit_data`."))
+  dep <- .datadep_labels(object, drop.term = drop.term)
+  if (length(dep))
+    return(paste0("Model contains term(s) that may depend on the whole fitting data, ",
+                  "not row by row, so can't be rebuilt without it: ",
+                  paste(dep, collapse = "; "), ". Supply the original fitting data ",
+                  "(e.g. `fit_data`), or precompute the term as a column and refit."))
   paste0("Model contains a term that can't be reconstructed without the original ",
          "data. Supply the original fitting data (e.g. `fit_data`)")
 }
