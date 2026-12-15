@@ -451,8 +451,11 @@ list_predictors.gamlss <- function(gamlssModel, moment=c("all", "mu", "sigma", "
   #list moments
   moment <- match.arg(moment)
   if (moment == "all"){
-    terms_list <- eval(gamlssModel[[2]])
+    terms_list <- gamlssModel$parameters
   } else {
+    if (!moment %in% gamlssModel$parameters)
+      stop("`", moment, "` is not a parameter of this model's family (",
+           paste(gamlssModel$parameters, collapse = ", "), ")", call. = FALSE)
     terms_list <- moment
   }
   
@@ -481,19 +484,17 @@ list_predictors.gamlss <- function(gamlssModel, moment=c("all", "mu", "sigma", "
 list_predictors.gamlss2 <- function(gamlssModel, moment=c("all", "mu", "sigma", "nu", "tau")){
   #list moments
   moment <- match.arg(moment)
+  #moments are stored positionally in the fake formula's rhs, in family order.
+  #(Not $terms: in current gamlss2 that is a per-parameter list, which gave
+  #character(0) for "all" and so switched off score_centiles()'s column checks.)
+  rhs <- attributes(gamlssModel$fake_formula)$rhs
   if (moment == "all"){
-    trms <- attributes(gamlssModel$terms)
-    cov_list <- .formula_vars(trms$variables)
-
-    #drop the response
-    if (!is.null(trms$response) && trms$response > 0) {
-      cov_list <- setdiff(cov_list, .formula_vars(trms$variables[[trms$response + 1]]))
-    }
-    return(cov_list)
+    cov_list <- unique(unlist(lapply(rhs, .formula_vars), use.names = FALSE))
+    lhs <- gamlssModel$formula[[2]]
+    if (!is.null(lhs)) cov_list <- setdiff(cov_list, .formula_vars(lhs))
+    return(if (is.null(cov_list)) character(0) else cov_list)
   }
 
-  #moments are stored positionally in the fake formula's rhs, in family order
-  rhs <- attributes(gamlssModel$fake_formula)$rhs
   param_names <- gamlssModel$family$names
   if (is.null(param_names)) {
     param_names <- c("mu", "sigma", "nu", "tau")[seq_along(rhs)]

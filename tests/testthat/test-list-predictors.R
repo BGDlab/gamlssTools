@@ -278,3 +278,8 @@ test_that("the gamlss2 method's per-moment lookups return bare names", {
   expect_setequal(list_predictors(m, "mu"), c("Age", "Sex", "Study"))
   expect_equal(list_predictors(m, "sigma"), "Age")
 })
+
+test_that("asking for a parameter the family lacks is an error, as for gamlss2", {
+  m <- gamlss::gamlss(Sepal.Width ~ Sepal.Length, data = iris, trace = FALSE)
+  expect_error(list_predictors(m, "nu"), "not a parameter")
+})
