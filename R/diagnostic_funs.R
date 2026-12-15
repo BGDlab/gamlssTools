@@ -265,7 +265,7 @@ centile_coverage <- function(gamlssModel = NULL, data = NULL, plot=TRUE, group =
           if (!is.null(interval_var)) paste0(Interval, ": ") else "",
           if (ks) paste0("K-S D = ", ks_D, ", p = ", format.pval(ks_p, digits = 2)) else "",
           if (ks && ad) "; " else "",
-          if (ad) paste0("A-D A² = ", ad_A2, ", p = ", format.pval(ad_p, digits = 2)) else "")) %>%
+          if (ad) paste0("A-D A\u00b2 = ", ad_A2, ", p = ", format.pval(ad_p, digits = 2)) else "")) %>%
         group_by(across(all_of(group))) %>%
         summarise(label = paste(label, collapse = "\n"), .groups = "drop")
       plt <- plt + geom_text(data = lab_df, aes(x = 0, y = 1, label = label),

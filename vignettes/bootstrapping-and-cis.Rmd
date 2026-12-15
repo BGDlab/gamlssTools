@@ -25,6 +25,11 @@ an optional dependency of gamlssTools. If it isn't installed
 (`remotes::install_github("gamlss-dev/gamlss2")`), the code below is shown but not
 run. Every function demonstrated here also works with an original gamlss fit.
 
+Note: attaching gamlss2 also attaches distributions3, whose `random()` masks
+`gamlss::random()`. If you then fit a gamlss model with a `random(Study)` term in
+the same session, write it as `gamlss::random(Study)`, or attach gamlss2 first and
+gamlss after it.
+
 ```{r setup}
 library(gamlssTools)
 library(gamlss2)
@@ -252,3 +257,11 @@ peak_cis_full %>%
 ```
 
 Again, these CIs are super narrow because of the shape of the simulated data
+
+```{r cleanup, include = FALSE}
+# R CMD build knits every vignette in one R session: detach gamlss2 (and the
+# distributions3 it attaches, which masks gamlss::random()) so the vignettes
+# built after this one fit random() terms with gamlss's random()
+for (pkg in c("package:gamlss2", "package:distributions3"))
+  if (pkg %in% search()) detach(pkg, character.only = TRUE)
+```

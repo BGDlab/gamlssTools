@@ -28,7 +28,7 @@ result. A few non-finite residuals among usable ones are left alone.
 are internal to the gamlss package. Here you can pass \code{method = CG()} or
 the string form \code{"CG()"}. Every other argument is evaluated and passed by value,
 keeping the model usable later (e.g.  \code{predictAll()} or \code{\link[=bootstrap_gamlss]{bootstrap_gamlss()}}).
-The downside is it returns an ugly call argument in \code{\link[gamlss:summary]{gamlss::summary()}}.
+The downside is it returns an ugly call argument in \code{\link[gamlss:summary.gamlss]{gamlss::summary.gamlss()}}.
 
 Currently only fits gamlss models (not gamlss2).
 }

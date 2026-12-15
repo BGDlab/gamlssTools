@@ -260,6 +260,7 @@ plot_centile_deriv <- function(gamlssModel, df, x_var,
 #' iris_model <- gamlss(formula = Sepal.Width ~ Sepal.Length + Species, sigma.formula = ~ Sepal.Length, data=iris, family=BCCG)
 #' plot_centile_cis(iris_model, iris, "Sepal.Length", "Species", stratify=TRUE, boot_group_var="Species")
 #' 
+#' @param ci_type `"pointwise"` (default) or `"simultaneous"` CIs, passed to [gamlss_ci()].
 #' @inheritParams make_centile_fan
 #' @export
 plot_centile_cis <- function(gamlssModel, df, x_var, 

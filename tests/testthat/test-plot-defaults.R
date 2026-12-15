@@ -50,3 +50,10 @@ test_that("CI plots take both ci_type options", {
   expect_error(plot_sigma_cis(iris_model, iris, "Sepal.Length", "Species", boot_list = boots,
                               ci_type = "sliding"), "should be one of")
 })
+
+test_that("plot_centile_deriv() finds the median derivative column", {
+  iris_model <- iris_fit()
+  expect_s3_class(quiet(plot_centile_deriv(iris_model, iris, "Sepal.Length", "Species")), "ggplot")
+  d <- data.frame(deriv_0.5 = c(1, 3, 2), Age = 1:3)
+  expect_equal(age_at_peak(d, x_var = "Age")$Age, 2)
+})

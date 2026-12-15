@@ -67,6 +67,8 @@ bias the interval slightly, since the resamples that fail to converge tend to be
 \item{average_over}{logical indicating whether to average predicted centiles across each level of \code{color_var}.
 Defaults to \code{FALSE}, which will plot a different colored centile fan for each level of \code{color_var}.}
 
+\item{ci_type}{\code{"pointwise"} (default) or \code{"simultaneous"} CIs, passed to \code{\link[=gamlss_ci]{gamlss_ci()}}.}
+
 \item{datafree}{logical. \code{TRUE} (default) rebuilds \code{gamlssModel} and the bootstrap models from their stored
 coefficients. \code{FALSE} predicts the centile line with \code{\link[gamlss:predict.gamlss]{gamlss::predictAll()}} on \code{df} and each bootstrap model
 on its own bootstrap sample.}

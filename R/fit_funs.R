@@ -88,7 +88,7 @@
 #' are internal to the gamlss package. Here you can pass `method = CG()` or
 #' the string form `"CG()"`. Every other argument is evaluated and passed by value,
 #' keeping the model usable later (e.g.  `predictAll()` or [bootstrap_gamlss()]).
-#' The downside is it returns an ugly call argument in [gamlss::summary()].
+#' The downside is it returns an ugly call argument in [gamlss::summary.gamlss()].
 #' 
 #' Currently only fits gamlss models (not gamlss2). 
 #' 
@@ -191,7 +191,7 @@ safe_gamlss <- function(...) {
 #' 
 #' `mixed()` is given half of `n.cyc`  to settle in `RS()` and one full `n.cyc` in `CG()`.
 #' 
-#' NOTE: currently only fits gamlss models (not gamlss2). Also returns ugly call parameter in [gamlss::summary()].
+#' NOTE: currently only fits gamlss models (not gamlss2). Also returns ugly call parameter in [gamlss::summary.gamlss()].
 #' 
 #' @returns gamlss model object
 #' 

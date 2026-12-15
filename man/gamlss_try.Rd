@@ -26,7 +26,7 @@ you supply is carried into the retries with only those fields changed.
 
 \code{mixed()} is given half of \code{n.cyc}  to settle in \code{RS()} and one full \code{n.cyc} in \code{CG()}.
 
-NOTE: currently only fits gamlss models (not gamlss2). Also returns ugly call parameter in \code{\link[gamlss:summary]{gamlss::summary()}}.
+NOTE: currently only fits gamlss models (not gamlss2). Also returns ugly call parameter in \code{\link[gamlss:summary.gamlss]{gamlss::summary.gamlss()}}.
 }
 \examples{
 iris_model <- gamlss_try(formula = Sepal.Width ~ Sepal.Length + Petal.Width + Species, sigma.formula = ~ Sepal.Length, data=iris, family=NO)

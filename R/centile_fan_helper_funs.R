@@ -368,7 +368,7 @@ age_at_peak <- function(cent_df, peak_from=NULL, x_var=NULL){
   x_name <- .x_col(cent_df, x_var)
   
   #the median column, matched exactly (".*_0.5" also matched cent_0.55)
-  y_name <- if (is.null(peak_from)) grep("^cent_0\\.5$", colnames(cent_df), value = TRUE)
+  y_name <- if (is.null(peak_from)) grep("^(cent|deriv)_0\\.5$", colnames(cent_df), value = TRUE)
             else peak_from
   if (length(y_name) != 1 || !y_name %in% colnames(cent_df))
     stop("can't find the column to take the peak of: pass `peak_from`, or include ",
