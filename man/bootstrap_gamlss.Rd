@@ -43,6 +43,14 @@ Performs bootstrap resampling on dataframe B times and then refits gamlss model.
 Performs regular bootstrapping, bayesian boostrapping (varies weights, as in gamlss::centiles.boot),
 bootstrapping stratified within a group variable, or leave-one-group-out.
 Code pulls heavily from gamlss::centiles.boot() and gamlss.foreach::BayesianBoot().
+
+Refits run through \code{foreach}, in parallel when a backend is registered (e.g.
+\code{doParallel::registerDoParallel()}). Every bootstrap sample (rows, or Bayesian
+weights) is drawn in the calling session before any refit starts, so
+\code{set.seed()} beforehand gives the same models whatever backend is used. The
+model's call is evaluated by value, so the refits don't need objects from your
+workspace on the workers. A refit that errors is dropped, with a warning
+giving how many were.
 }
 \examples{
 iris_model <- gamlss(formula = Sepal.Width ~ Sepal.Length + Species, sigma.formula = ~ Sepal.Length, data=iris)

@@ -20,6 +20,15 @@
 #' or that one level will be dropped from in each bootstraped sample (when `type=LOSO`). Can also be a list, allowing
 #' stratification within multiple groups e.g. `group_var=c(sex, study)`
 #' 
+#' @details
+#' Refits run through `foreach`, in parallel when a backend is registered (e.g.
+#' `doParallel::registerDoParallel()`). Every bootstrap sample (rows, or Bayesian
+#' weights) is drawn in the calling session before any refit starts, so
+#' `set.seed()` beforehand gives the same models whatever backend is used. The
+#' model's call is evaluated by value, so the refits don't need objects from your
+#' workspace on the workers. A refit that errors is dropped, with a warning
+#' giving how many were.
+#'
 #' @returns list of gamlss model objects
 #' 
 #' @examples
@@ -50,6 +59,93 @@ bootstrap_gamlss <- function(gamlssModel, df=NULL, B=100,
   if (is.factor(g)) levels(droplevels(g)) else sort(unique(g[!is.na(g)]))
 }
 
+# ---- internal: argument checks shared by the bootstrap_gamlss() methods ------
+# Returns the LOSO levels (NULL for other types). Messages and warnings are
+# given once here, not once per refit.
+#' @keywords internal
+#' @noRd
+.boot_checks <- function(df, type, stratify, group_var) {
+  loso_levels <- NULL
+  if (type == "LOSO") {
+    loso_levels <- .loso_levels(df, group_var)
+    message("Updating # bootstrapped samples to ", length(loso_levels),
+            " to match unique levels of ", group_var)
+    if (stratify) message("Stratified LOSO not implemented, ignoring")
+  }
+  if (type == "bayes") {
+    if (stratify || !is.null(group_var))
+      message("Stratified Bayesian bootstrapping not implemented, ignoring")
+    warning("Unclear if/how weighting necessary for Bayesian bootstrapping will impact 'predict' functions. Use with caution!",
+            call. = FALSE)
+  }
+  if (type == "resample" && !stratify && !is.null(group_var))
+    warning("'stratify' == FALSE, ignoring 'group_var' = ", paste(group_var, collapse = ", "),
+            call. = FALSE)
+  if (type == "resample" && stratify) {
+    stopifnot("Please provide grouping var" = !is.null(group_var),
+              "`group_var` must name column(s) of the data" = all(group_var %in% names(df)))
+  }
+  loso_levels
+}
+
+# ---- internal: every bootstrap sample, drawn up front -------------------------
+# All random draws happen here, in the calling R process, before any refit is
+# sent to a worker. So set.seed() before bootstrap_gamlss() makes the samples
+# reproducible whatever foreach backend is registered (parallel workers have
+# their own RNG streams, which made results differ run to run before).
+# Each element is list(rows = <row indices into df>, weights = <NULL or vector>).
+#' @keywords internal
+#' @noRd
+.boot_samples <- function(df, B, type, stratify, group_var, loso_levels = NULL) {
+  n <- nrow(df)
+  lapply(seq_len(B), function(i) {
+    if (type == "resample" && !stratify) {
+      list(rows = sample.int(n, n, replace = TRUE), weights = NULL)
+    } else if (type == "resample") {
+      #resample within each level of the grouping var(s), keeping each level's n
+      g <- interaction(df[group_var], drop = TRUE)
+      rows <- unlist(lapply(split(seq_len(n), g), function(idx)
+        idx[sample.int(length(idx), length(idx), replace = TRUE)]), use.names = FALSE)
+      list(rows = rows, weights = NULL)
+    } else if (type == "bayes") {
+      #Bayesian bootstrap weights, from gamlss.foreach::BayesianBoot()
+      u <- sort(stats::runif(n - 1))
+      list(rows = seq_len(n), weights = diff(c(0, u, 1)) * n)
+    } else {
+      list(rows = which(!(df[[group_var]] %in% loso_levels[i])), weights = NULL)
+    }
+  })
+}
+
+# ---- internal: a gamlss call that refits anywhere ------------------------------
+# The stored call can name objects from the caller's workspace (a formula held
+# in `f`, a family in `fam`), which a parallel worker doesn't have. Evaluate
+# every argument except data/weights/control/method by value, in the formula's
+# environment (where the model was fit), keeping any that can't be evaluated.
+#' @keywords internal
+#' @noRd
+.portable_call <- function(gamlssModel) {
+  cl  <- as.call(gamlssModel$call)
+  env <- environment(gamlssModel$mu.formula)
+  if (is.null(env)) env <- globalenv()
+  nms <- names(cl)
+  for (i in seq_along(cl)[-1]) {
+    if (!is.null(nms) && nms[i] %in% c("data", "weights", "control", "method")) next
+    a <- cl[[i]]
+    if (!is.name(a) && !is.call(a)) next
+    val <- tryCatch(eval(a, env), error = function(e) NULL)
+    if (!is.null(val)) cl[i] <- list(val)
+  }
+  #formulas: the fitted ones, whatever the call held
+  if (is.null(nms) || !"formula" %in% nms) {
+    names(cl)[2] <- "formula"
+  }
+  cl$formula <- gamlssModel$mu.formula
+  for (p in setdiff(gamlssModel$parameters, "mu"))
+    cl[[paste0(p, ".formula")]] <- gamlssModel[[paste0(p, ".formula")]]
+  cl
+}
+
 # ---- internal: report refits that errored (dropped by .errorhandling) -------
 #' @keywords internal
 #' @noRd
@@ -77,72 +173,24 @@ bootstrap_gamlss.gamlss <- function(gamlssModel, df=NULL, B=100,
   }
 
   #get gamlss model to refit, with the fit's own control settings (n.cyc etc.),
-  #silenced
-  mod_call <- as.call(gamlssModel$call)
+  #silenced, and every argument by value so it refits on any worker
+  mod_call <- .portable_call(gamlssModel)
   ctl <- if (is.null(gamlssModel$control)) gamlss::gamlss.control() else gamlssModel$control
   ctl$trace <- FALSE
   mod_call$control <- ctl
   
-  #def subfunction for bayesian bootstrapping - taken from gamlss.foreach::BayesianBoot()
-  rFun <- function(n) {
-    U <- runif(n - 1)
-    oU <- U[order(U)]
-    oU <- c(0, oU, 1)
-    g <- diff(oU)
-    g
-  }
-  
-  #if LOSO, one refit per level of the grouping var, each leaving that level out
-  loso_levels <- NULL
-  if (type == "LOSO") {
-    loso_levels <- .loso_levels(df, group_var)
-    B <- length(loso_levels)
-    message("Updating # bootstrapped samples to ", B, " to match unique levels of ", group_var)
-  }
-  if (type == "bayes") {
-    if (stratify == TRUE | !is.null(group_var)) {
-      message("Stratified Bayesian bootstrapping not implemented, ignoring")
-    }
-    warning("Unclear if/how weighting necessary for Bayesian bootstrapping will impact 'predict' functions. Use with caution!",
-            call. = FALSE)
-  }
-  if (type == "LOSO" && stratify == TRUE) message("Stratified LOSO not implemented, ignoring")
-  if (type == "resample" && stratify == FALSE && !is.null(group_var))
-    warning("'stratify' == FALSE, ignoring 'group_var' = ", group_var, call. = FALSE)
-  if (type == "resample" && stratify == TRUE)
-    stopifnot("Please provide grouping var" = !is.null(group_var))
-  
-  #attempting to parallelize, using formatting from gamlss.foreach for now
-  mod_list <- foreach::foreach(i=1:B, .packages=c("gamlss", "dplyr"), .errorhandling = "remove") %dopar%
+  loso_levels <- .boot_checks(df, type, stratify, group_var)
+  if (type == "LOSO") B <- length(loso_levels)
+
+  #every random draw happens here, before the refits (see .boot_samples())
+  samples <- .boot_samples(df, B, type, stratify, group_var, loso_levels)
+
+  mod_list <- foreach::foreach(s = samples, .packages = "gamlss",
+                               .errorhandling = "remove") %dopar%
     {
-      if (type == "resample") {
-        if (stratify == FALSE) {
-          #simple bootstrapping
-          bootstrap_df <- df[sample(nrow(df), nrow(df), replace = TRUE), ]
-          
-        } else if (stratify == TRUE) {
-          #bootstrap within study
-          bootstrap_df <- df %>%
-            slice_sample(prop=1, by=!!group_var, replace=TRUE)
-        }
-        
-      } else if (type == "bayes") {
-        #bootstrap weights & pass original data
-        b_weights <- rFun(nrow(df)) * nrow(df)
-        mod_call$weights <- b_weights
-        bootstrap_df <- df
-        
-      } else if (type == "LOSO") {
-        #drop one study/group at a time
-        #(inline, not a package helper: PSOCK workers don't load gamlssTools)
-        bootstrap_df <- df[!(df[[group_var]] %in% loso_levels[i]), , drop = FALSE]
-      }
-      
-      mod_call$data <- bootstrap_df
-
-      #now that the sample is defined, refit the model
-      refit_mod <- eval(mod_call)
-
+      mod_call$data <- df[s$rows, , drop = FALSE]
+      if (!is.null(s$weights)) mod_call$weights <- s$weights
+      eval(mod_call, globalenv())
     }
   
   #warn about any failed models
@@ -172,75 +220,20 @@ bootstrap_gamlss.gamlss2 <- function(gamlssModel, df=NULL, B=100,
   #get gamlss model to refit
   mod_formula <- gamlssModel$formula
   mod_fam <- gamlssModel$family
-  
-  #def subfunction for bayesian bootstrapping - taken from gamlss.foreach::BayesianBoot()
-  rFun <- function(n) {
-    U <- runif(n - 1)
-    oU <- U[order(U)]
-    oU <- c(0, oU, 1)
-    g <- diff(oU)
-    g
-  }
-  
-  #if LOSO, one refit per level of the grouping var, each leaving that level out
-  loso_levels <- NULL
-  if (type == "LOSO") {
-    loso_levels <- .loso_levels(df, group_var)
-    B <- length(loso_levels)
-    message("Updating # bootstrapped samples to ", B, " to match unique levels of ", group_var)
-  }
-  if (type == "bayes") {
-    if (stratify == TRUE | !is.null(group_var)) {
-      message("Stratified Bayesian bootstrapping not implemented, ignoring")
-    }
-    warning("Unclear if/how weighting necessary for Bayesian bootstrapping will impact 'predict' functions. Use with caution!",
-            call. = FALSE)
-  }
-  if (type == "LOSO" && stratify == TRUE) message("Stratified LOSO not implemented, ignoring")
-  if (type == "resample" && stratify == FALSE && !is.null(group_var))
-    warning("'stratify' == FALSE, ignoring 'group_var' = ", group_var, call. = FALSE)
-  if (type == "resample" && stratify == TRUE)
-    stopifnot("Please provide grouping var" = !is.null(group_var))
-  
-  #attempting to parallelize, using formatting from gamlss.foreach for now
-  mod_list <- foreach::foreach(
-    i = 1:B,
-    .packages = c("gamlss2", "dplyr"),
-    .export   = c("df", "mod_formula", "mod_fam", "rFun", "loso_levels"),
-    .errorhandling = "remove"
-  ) %dopar%
+
+  loso_levels <- .boot_checks(df, type, stratify, group_var)
+  if (type == "LOSO") B <- length(loso_levels)
+
+  #every random draw happens here, before the refits (see .boot_samples())
+  samples <- .boot_samples(df, B, type, stratify, group_var, loso_levels)
+
+  mod_list <- foreach::foreach(s = samples, .packages = "gamlss2",
+                               .export = c("df", "mod_formula", "mod_fam"),
+                               .errorhandling = "remove") %dopar%
     {
-      if (type == "resample") {
-        if (stratify == FALSE) {
-          #simple bootstrapping
-          bootstrap_df <- df[sample(nrow(df), nrow(df), replace = TRUE), ]
-
-        } else if (stratify == TRUE) {
-          #bootstrap within study
-          bootstrap_df <- df %>%
-            slice_sample(prop=1, by=!!group_var, replace=TRUE)
-        }
-
-        args <- list(formula = mod_formula, data = bootstrap_df, family = mod_fam)
-
-      } else if (type == "bayes") {
-        
-        #bootstrap weights & pass original data
-        mod_weights <- rFun(nrow(df)) * nrow(df)
-        bootstrap_df <- df
-
-        args <- list(formula = mod_formula, data = bootstrap_df, family = mod_fam, weights = mod_weights)
-
-      } else if (type == "LOSO") {
-        #drop one study/group at a time
-        #(inline, not a package helper: PSOCK workers don't load gamlssTools)
-        bootstrap_df <- df[!(df[[group_var]] %in% loso_levels[i]), , drop = FALSE]
-
-        args <- list(formula = mod_formula, data = bootstrap_df, family = mod_fam)
-      }
-      
-      refit_mod <- do.call(gamlss2::gamlss2, args)
-      
+      args <- list(formula = mod_formula, data = df[s$rows, , drop = FALSE], family = mod_fam)
+      if (!is.null(s$weights)) args$weights <- s$weights
+      do.call(gamlss2::gamlss2, args)
     }
 
   #warn about any failed models

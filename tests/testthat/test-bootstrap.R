@@ -59,3 +59,42 @@ test_that("ci_diffs() works on pointwise and simultaneous CIs", {
 test_that("peak_ci(moment = 'sigma') stops with a clear message", {
   expect_error(peak_ci(list(), x_var = "Age", moment = "sigma"), "mu\" only")
 })
+
+test_that("set.seed() makes bootstraps reproducible, sequential or parallel", {
+  skip_if_not_installed("doParallel")
+  d <- boot_data()
+  m <- gamlss::gamlss(Pheno ~ Age, data = d, trace = FALSE)
+  coefs <- function(bs) lapply(bs, coef)
+  foreach::registerDoSEQ()
+  set.seed(42); seq1 <- coefs(bootstrap_gamlss(m, d, B = 3))
+  set.seed(42); seq2 <- coefs(bootstrap_gamlss(m, d, B = 3))
+  expect_identical(seq1, seq2)
+  cl <- parallel::makePSOCKcluster(2)
+  on.exit({ parallel::stopCluster(cl); foreach::registerDoSEQ() }, add = TRUE)
+  doParallel::registerDoParallel(cl)
+  set.seed(42); par1 <- coefs(bootstrap_gamlss(m, d, B = 3))
+  expect_equal(par1, seq1)
+})
+
+test_that("refits work on PSOCK workers when the call names local objects", {
+  skip_if_not_installed("doParallel")
+  d <- boot_data()
+  fit <- function(dat) {
+    f   <- Pheno ~ Age          # formula and family held in local variables
+    fam <- gamlss.dist::NO()
+    gamlss::gamlss(f, family = fam, data = dat, trace = FALSE)
+  }
+  m <- fit(d)
+  cl <- parallel::makePSOCKcluster(2)
+  on.exit({ parallel::stopCluster(cl); foreach::registerDoSEQ() }, add = TRUE)
+  doParallel::registerDoParallel(cl)
+  boots <- bootstrap_gamlss(m, d, B = 2)
+  expect_length(boots, 2)
+  expect_true(all(vapply(boots, inherits, logical(1), "gamlss")))
+})
+
+test_that("stratified resampling keeps each group's n", {
+  d <- boot_data()
+  s <- .boot_samples(d, 2, "resample", TRUE, "Study")
+  for (x in s) expect_equal(as.vector(table(d$Study[x$rows])), as.vector(table(d$Study)))
+})
