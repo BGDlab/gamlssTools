@@ -75,6 +75,155 @@ centile_to_z <- function(centiles, warn = TRUE) {
   stats::qnorm(clamp_centiles(centiles, warn = warn))
 }
 
+# ---- internal: response-scale parameters on new data, for gamlss or gamlss2 --
+# One place for the difference between the two fit types: gamlss fits go
+# through .predict_params_gamlss() (rebuilt from coefficients unless datafree
+# = FALSE, falling back to fit_data); gamlss2 fits predict natively and ignore
+# fit_data and datafree. (Not to be confused with the exported predict_params(),
+# which is gamlss-only and returns link-scale values by default.)
+#' @keywords internal
+#' @noRd
+.param_values <- function(model, newdata, fit_data = NULL, datafree = TRUE) {
+  if (inherits(model, "gamlss2")) {
+    .require_gamlss2("predicting from a gamlss2 model")
+    return(stats::predict(model, newdata = newdata, type = "parameter"))
+  }
+  .predict_params_gamlss(model, newdata = newdata, data = fit_data, datafree = datafree)
+}
+
+# ---- internal: family name and parameter names, for gamlss or gamlss2 -------
+#' @keywords internal
+#' @noRd
+.family_name <- function(model) {
+  if (inherits(model, "gamlss2")) model$family[[1]] else model$family[1]
+}
+
+#' @keywords internal
+#' @noRd
+.param_names <- function(model) {
+  if (inherits(model, "gamlss2")) names(model$fitted.values) else model$parameters
+}
+
+.centile_fan_values_impl <- function(gamlssModel,
+                                      sim_grid_list,
+                                      x_var,
+                                      centiles = c(0.01, 0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 0.95, 0.99),
+                                      fit_data = NULL,
+                                      average_over = FALSE,
+                                      datafree = TRUE){
+  #compute each smooth's rebuild spec once, not per grid level
+  if (isTRUE(datafree)) gamlssModel <- .cache_specs(gamlssModel)   #no-op for gamlss2
+  .check_centiles(centiles)
+
+  #get dist type (e.g. GG, BCCG) and write out function
+  fname <- .family_name(gamlssModel)
+  qfun <- paste0("q", fname)
+
+  .inform("Returning the following centiles: ", paste(centiles, collapse = ", "))
+
+  #count number of parameters to model
+  n_param <- length(.param_names(gamlssModel))
+
+  #initialize empty list(s)
+  centile_result_list <- list()
+
+  # Predict phenotype values for each simulated level of factor_var
+  for (factor_level in names(sim_grid_list)) {
+
+    #make sure variable names are correct
+    stopifnot(x_var %in% names(sim_grid_list[[factor_level]]))
+    sub_df <- sim_grid_list[[factor_level]]
+
+    # Predict centiles
+    .inform("predicting centiles")
+    pred_df <- .param_values(gamlssModel, sub_df, fit_data, datafree)
+
+    fanCentiles <- lapply(centiles, .centile_value, params = pred_df, q_func = qfun, n_param = n_param)
+    names(fanCentiles) <- paste0("cent_", centiles)
+    centiles_df <- as.data.frame(fanCentiles)
+
+    # check correct dim
+    stopifnot(ncol(centiles_df) == length(centiles))
+    stopifnot(nrow(centiles_df) == nrow(pred_df))
+
+    #add x_vals, name centiles for factor_var level and append to results list
+    centiles_df[[x_var]] <- sub_df[[x_var]]
+    cent_name <- paste0("fanCentiles_", factor_level)
+    centile_result_list[[cent_name]] <- centiles_df
+
+  }
+
+  #now that centiles are calculated for all levels (e.g., sexes) average over as needed
+  if (average_over == TRUE){
+    average_result_list <- list()
+
+    #confirm correct number
+    stopifnot(length(centile_result_list) == length(sim_grid_list))
+
+    avg_centile_df <- .average_grids(centile_result_list, x_var)
+    average_result_list[["fanCentiles_average"]] <- avg_centile_df
+
+    return(average_result_list)
+
+  } else if (average_over == FALSE){
+    return(centile_result_list)
+  } else{
+    stop("Do you want results to be averaged across variable levels?")
+  }
+
+}
+
+.sigma_values_impl <- function(gamlssModel,
+                                sim_grid_list,
+                                x_var,
+                                fit_data = NULL,
+                                average_over = FALSE,
+                                datafree = TRUE){
+  #compute each smooth's rebuild spec once, not per grid level
+  if (isTRUE(datafree)) gamlssModel <- .cache_specs(gamlssModel)   #no-op for gamlss2
+  #initialize empty list(s)
+  sig_result_list <- list()
+
+  # Predict sigma for each simulated level of factor_var
+  for (factor_level in names(sim_grid_list)) {
+
+    #make sure variable names are correct
+    stopifnot(x_var %in% names(sim_grid_list[[factor_level]]))
+    sub_df <- sim_grid_list[[factor_level]]
+
+    #predict sigma response (see .param_values())
+    .inform("predicting sigma")
+    sig_response <- .param_values(gamlssModel, sub_df, fit_data, datafree)$sigma
+
+    #save as df with x_var
+    sig_df <- data.frame("sigma" = sig_response)
+    sig_df[[x_var]] <- sub_df[[x_var]]
+
+    #append
+    df_name <- paste0("sigma_", factor_level)
+    sig_result_list[[df_name]] <- sig_df
+  }
+
+  #now that sigmas are calculated for all levels (e.g., sexes) average over as needed
+  if (average_over == TRUE){
+    average_result_list <- list()
+
+    #confirm correct number
+    stopifnot(length(sig_result_list) == length(sim_grid_list))
+
+    avg_sigma_df <- .average_grids(sig_result_list, x_var)
+    average_result_list[["sigma_average"]] <- avg_sigma_df
+
+    return(average_result_list)
+
+  } else if (average_over == FALSE){
+    return(sig_result_list)
+  } else{
+    stop("Do you want results to be averaged across variable levels?")
+  }
+
+}
+
 # ---- internal: value of the response at a single centile ---------------------
 # Given the response-scale parameters from predictAll()/.predictAll_nodata_gamlss()
 # (a named list or data.frame of mu/sigma/nu/tau), evaluate the family's quantile
@@ -213,67 +362,8 @@ centile_fan_values.gamlss <- function(gamlssModel,
                                       fit_data = NULL,
                                       average_over = FALSE,
                                       datafree = TRUE){
-  #compute each smooth's rebuild spec once, not per grid level
-  if (isTRUE(datafree)) gamlssModel <- .cache_specs(gamlssModel)
-  .check_centiles(centiles)
-
-  #get dist type (e.g. GG, BCCG) and write out function
-  fname <- gamlssModel$family[1]
-  qfun <- paste0("q", fname)
-
-  .inform("Returning the following centiles: ", paste(centiles, collapse = ", "))
-
-  #count number of parameters to model
-  n_param <- length(gamlssModel$parameters)
-
-  #initialize empty list(s)
-  centile_result_list <- list()
-
-  # Predict phenotype values for each simulated level of factor_var
-  for (factor_level in names(sim_grid_list)) {
-
-    #make sure variable names are correct
-    stopifnot(x_var %in% names(sim_grid_list[[factor_level]]))
-    sub_df <- sim_grid_list[[factor_level]]
-
-    # Predict centiles
-    .inform("predicting centiles")
-    pred_df <- .predict_params_gamlss(gamlssModel, newdata = sub_df, data = fit_data,
-                                      datafree = datafree)
-
-    fanCentiles <- lapply(centiles, .centile_value, params = pred_df, q_func = qfun, n_param = n_param)
-    names(fanCentiles) <- paste0("cent_", centiles)
-    centiles_df <- as.data.frame(fanCentiles)
-
-    # check correct dim
-    stopifnot(ncol(centiles_df) == length(centiles))
-    stopifnot(nrow(centiles_df) == nrow(pred_df))
-
-    #add x_vals, name centiles for factor_var level and append to results list
-    centiles_df[[x_var]] <- sub_df[[x_var]]
-    cent_name <- paste0("fanCentiles_", factor_level)
-    centile_result_list[[cent_name]] <- centiles_df
-
-  }
-
-  #now that centiles are calculated for all levels (e.g., sexes) average over as needed
-  if (average_over == TRUE){
-    average_result_list <- list()
-
-    #confirm correct number
-    stopifnot(length(centile_result_list) == length(sim_grid_list))
-
-    avg_centile_df <- .average_grids(centile_result_list, x_var)
-    average_result_list[["fanCentiles_average"]] <- avg_centile_df
-
-    return(average_result_list)
-
-  } else if (average_over == FALSE){
-    return(centile_result_list)
-  } else{
-    stop("Do you want results to be averaged across variable levels?")
-  }
-
+  .centile_fan_values_impl(gamlssModel, sim_grid_list, x_var, centiles, fit_data,
+                           average_over, datafree)
 }
 
 #' @export
@@ -284,65 +374,9 @@ centile_fan_values.gamlss2 <- function(gamlssModel,
                                        fit_data = NULL,
                                        average_over = FALSE,
                                        datafree = TRUE){
-  .check_centiles(centiles)
-  # `datafree` doesn't apply: gamlss2 always predicts with its own predict()
-
-  #get dist type (e.g. GG, BCCG) and write out function
-  fname <- gamlssModel$family[[1]]
-  qfun <- paste0("q", fname)
-
-  .inform("Returning the following centiles: ", paste(centiles, collapse = ", "))
-
-  #count number of parameters to model
-  n_param <- length(gamlssModel$fitted.values)
-
-  #initialize empty list(s)
-  centile_result_list <- list()
-
-  # Predict phenotype values for each simulated level of factor_var
-  for (factor_level in names(sim_grid_list)) {
-
-    #make sure variable names are correct
-    stopifnot(x_var %in% names(sim_grid_list[[factor_level]]))
-    sub_df <- sim_grid_list[[factor_level]]
-
-    # Predict centiles (gamlss2 predicts its smooths natively)
-    .inform("predicting centiles")
-    pred_df <- predict(gamlssModel, newdata=sub_df, type="parameter", data=fit_data)
-
-    fanCentiles <- lapply(centiles, .centile_value, params = pred_df, q_func = qfun, n_param = n_param)
-    names(fanCentiles) <- paste0("cent_", centiles)
-    centiles_df <- as.data.frame(fanCentiles)
-
-    # check correct dim
-    stopifnot(ncol(centiles_df) == length(centiles))
-    stopifnot(nrow(centiles_df) == nrow(pred_df))
-
-    #add x_vals, name centiles for factor_var level and append to results list
-    centiles_df[[x_var]] <- sub_df[[x_var]]
-    cent_name <- paste0("fanCentiles_", factor_level)
-    centile_result_list[[cent_name]] <- centiles_df
-
-  }
-
-  #now that centiles are calculated for all levels (e.g., sexes) average over as needed
-  if (average_over == TRUE){
-    average_result_list <- list()
-
-    #confirm correct number
-    stopifnot(length(centile_result_list) == length(sim_grid_list))
-
-    avg_centile_df <- .average_grids(centile_result_list, x_var)
-    average_result_list[["fanCentiles_average"]] <- avg_centile_df
-
-    return(average_result_list)
-
-  } else if (average_over == FALSE){
-    return(centile_result_list)
-  } else{
-    stop("Do you want results to be averaged across variable levels?")
-  }
-
+  # `datafree` and `fit_data` don't apply: gamlss2 always predicts with its own predict()
+  .centile_fan_values_impl(gamlssModel, sim_grid_list, x_var, centiles, fit_data,
+                           average_over, datafree)
 }
 
 #' @rdname centile_fan_values
@@ -1000,50 +1034,7 @@ sigma_values.gamlss <- function(gamlssModel,
                                 fit_data = NULL,
                                 average_over = FALSE,
                                 datafree = TRUE){
-  #compute each smooth's rebuild spec once, not per grid level
-  if (isTRUE(datafree)) gamlssModel <- .cache_specs(gamlssModel)
-  #initialize empty list(s)
-  sig_result_list <- list()
-
-  # Predict sigma for each simulated level of factor_var
-  for (factor_level in names(sim_grid_list)) {
-
-    #make sure variable names are correct
-    stopifnot(x_var %in% names(sim_grid_list[[factor_level]]))
-    sub_df <- sim_grid_list[[factor_level]]
-
-    #predict sigma response (data-free by default; fit_data forces predictAll path)
-    .inform("predicting sigma")
-    sig_response <- .predict_params_gamlss(gamlssModel, newdata = sub_df, data = fit_data,
-                                           datafree = datafree)$sigma
-
-    #save as df with x_var
-    sig_df <- data.frame("sigma" = sig_response)
-    sig_df[[x_var]] <- sub_df[[x_var]]
-
-    #append
-    df_name <- paste0("sigma_", factor_level)
-    sig_result_list[[df_name]] <- sig_df
-  }
-
-  #now that sigmas are calculated for all levels (e.g., sexes) average over as needed
-  if (average_over == TRUE){
-    average_result_list <- list()
-
-    #confirm correct number
-    stopifnot(length(sig_result_list) == length(sim_grid_list))
-
-    avg_sigma_df <- .average_grids(sig_result_list, x_var)
-    average_result_list[["sigma_average"]] <- avg_sigma_df
-
-    return(average_result_list)
-
-  } else if (average_over == FALSE){
-    return(sig_result_list)
-  } else{
-    stop("Do you want results to be averaged across variable levels?")
-  }
-
+  .sigma_values_impl(gamlssModel, sim_grid_list, x_var, fit_data, average_over, datafree)
 }
 
 #' @export
@@ -1053,48 +1044,8 @@ sigma_values.gamlss2 <- function(gamlssModel,
                                  fit_data = NULL,
                                  average_over = FALSE,
                                  datafree = TRUE){
-  # `datafree` doesn't apply: gamlss2 always predicts with its own predict()
-  #initialize empty list(s)
-  sig_result_list <- list()
-
-  # Predict sigma for each simulated level of factor_var
-  for (factor_level in names(sim_grid_list)) {
-
-    #make sure variable names are correct
-    stopifnot(x_var %in% names(sim_grid_list[[factor_level]]))
-    sub_df <- sim_grid_list[[factor_level]]
-
-    #predict sigma response (gamlss2 predicts its smooths natively)
-    .inform("predicting sigma")
-    sig_response <- predict(gamlssModel, newdata=sub_df, type="parameter")$sigma
-
-    #save as df with x_var
-    sig_df <- data.frame("sigma" = sig_response)
-    sig_df[[x_var]] <- sub_df[[x_var]]
-
-    #append
-    df_name <- paste0("sigma_", factor_level)
-    sig_result_list[[df_name]] <- sig_df
-  }
-
-  #now that sigmas are calculated for all levels (e.g., sexes) average over as needed
-  if (average_over == TRUE){
-    average_result_list <- list()
-
-    #confirm correct number
-    stopifnot(length(sig_result_list) == length(sim_grid_list))
-
-    avg_sigma_df <- .average_grids(sig_result_list, x_var)
-    average_result_list[["sigma_average"]] <- avg_sigma_df
-
-    return(average_result_list)
-
-  } else if (average_over == FALSE){
-    return(sig_result_list)
-  } else{
-    stop("Do you want results to be averaged across variable levels?")
-  }
-
+  # `datafree` and `fit_data` don't apply: gamlss2 always predicts with its own predict()
+  .sigma_values_impl(gamlssModel, sim_grid_list, x_var, fit_data, average_over, datafree)
 }
 
 #' @rdname sigma_values
