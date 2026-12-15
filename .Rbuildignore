@@ -1,2 +1,12 @@
 ^.*\.Rproj$
 ^\.Rproj\.user$
+^R/Rplot\.png$
+^residualized_plots_testing\.Rmd$
+^robust_simulation_script\.R$
+^simultaneous_ci_testing\.Rmd$
+^figs$
+^figure$
+^plots$
+^gamlssTools-workshop$
+^Rplots\.pdf$
+^\.claude$

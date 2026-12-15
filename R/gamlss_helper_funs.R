@@ -188,8 +188,8 @@ get_coeff.gamlss2 <- function(gamlssModel, moment, term){
 #' Written by Simon White and copied from [github](https://github.com/brainchart/Lifespan/blob/bca92bfaad13cada8aad60cd14bc0bdaeb194ad7/102.gamlss-recode.r#L90)
 #' 
 #' @param mu vector of mu parameter predicted values
-#' @param sigma vector of mu parameter predicted values
-#' @param nu vector of mu parameter predicted values
+#' @param sigma vector of sigma parameter predicted values
+#' @param nu vector of nu parameter predicted values
 #' 
 #' @returns numeric vector of variance values
 #' 
@@ -867,7 +867,7 @@ trajectory_diff <- function(gamlssModel,
   
   ##get differences across x axis##
   diff_df <- bind_rows(pred_dfs, .id = factor_var) %>%
-    tidyr:::pivot_wider(names_from=factor_var, values_from = c(val_col_name)) %>%
+    tidyr::pivot_wider(names_from=factor_var, values_from = c(val_col_name)) %>%
     mutate(!!sym(diff_col_name) := !!sym(L1) - !!sym(L2))
   
   return(diff_df)

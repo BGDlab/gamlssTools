@@ -37,7 +37,7 @@ Defaults to \code{FALSE}, which will return a centile value for each level of \c
 \item{sim_grid_list}{optional argument that takes the output of \code{\link[=sim_grid]{sim_grid()}}. Can be useful when you're using
 many models fit on the same dataframe}
 
-\item{remove_cent_effect}{logical indicating whether to correct for the effect of a variable (such as study). Defaults to \code{FALSE}.}
+\item{remove_cent_effect}{deprecated and unused; kept so old calls still run. Use \code{\link[=remove_effects]{remove_effects()}}.}
 
 \item{datafree}{logical. \code{TRUE} (default) rebuilds the model's parameters from its stored
 coefficients whenever possible, using \code{data} for prediction only when it can't.

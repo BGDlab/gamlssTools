@@ -1130,7 +1130,7 @@ sigma_predict <- function(gamlssModel, sim_data_list, x_var, df = NULL, average_
 #' Defaults to `FALSE`, which will return a centile value for each level of `factor_var`.
 #' @param sim_grid_list optional argument that takes the output of [sim_grid()]. Can be useful when you're using
 #' many models fit on the same dataframe
-#' @param remove_cent_effect logical indicating whether to correct for the effect of a variable (such as study). Defaults to `FALSE`.
+#' @param remove_cent_effect deprecated and unused; kept so old calls still run. Use [remove_effects()].
 #' @param datafree logical. `TRUE` (default) rebuilds the model's parameters from its stored
 #' coefficients whenever possible, using `data` for prediction only when it can't.
 #' `FALSE` always predicts with [gamlss::predictAll()] on `data` (refused for models with a 

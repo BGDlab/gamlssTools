@@ -2,11 +2,12 @@
 This package is intended to make interacting with and plotting GAMLSS models easier. It contains a number of auxiliary functions, 
 all of which are compatible with [gamlss()](https://cran.r-project.org/web/packages/gamlss/index.html) (almost all also work with [gamlss2()](https://github.com/gamlss-dev/gamlss2)).
 
-There are 3 vignettes that go over these functions in greater detail: 
+There are 5 vignettes that go over these functions in greater detail: 
 - [Model Fitting & Diagnostics](vignettes/fitting-and-diagnostics.Rmd)
 - [Plotting Centile Fans](vignettes/centile-fan-plots.Rmd)
 - [Getting Reference Scores](vignettes/getting-reference-scores.Rmd)
 - [Bootstrapping & Confidence Intervals](vignettes/bootstrapping-and-cis.Rmd)
+- [Data-free Prediction](vignettes/datafree-prediction.Rmd)
 
 > **Note:** several functions were renamed in the current version, though the old names still work.
 > See [NEWS.md](NEWS.md) for the full list and other recent updates.
@@ -37,9 +38,9 @@ so the same function also compares two different models of one outcome, or a mod
 
 #### Scoring out-of-sample data
 
-> ⚠️ **This is a draft implementation.** It requires the `dev` branch of
-> [gamlss2charts](https://github.com/andy1764/gamlss2charts/tree/dev):
-> `remotes::install_github("andy1764/gamlss2charts@dev")`.
+> ⚠️ **This is a draft implementation.** It requires gamlss2 and the
+> `predict_score()` list method of [gamlss2charts](https://github.com/megardn/gamlss2charts):
+> `remotes::install_github("megardn/gamlss2charts@8ce31665a4fe8ffcdd7fd4686ace96c626dbbf31")`.
 
 `score_centiles()` can estimate out-of-sample scores (i.e. new levels of a categorical variable that
 were not seen in the training data) by passing `batch_term`:
@@ -49,7 +50,9 @@ score_centiles(model, new_data, batch_term = "Study")
 ```
 
 Rows whose `Study` level was in the fitting data are scored normally. For rows with unseen levels, the level's offset is 
-estimated and removed (via `gamlss2charts::predict_score()`) before the centile is computed. 
+estimated and removed (via `gamlss2charts::predict_score()`) before the centile is computed. For gamlss fits this
+works without the fitting data, so it works on sanitized models too: `Study` is dropped with `predict_params()` and
+re-estimated from the new level's rows (or the subset chosen with `ref_data`). 
 See the [gamlss2charts](https://github.com/andy1764/gamlss2charts/tree/dev) documentation for additional details.
 
 ### Sharing models
@@ -102,7 +105,7 @@ you can install them via:
 
 ``` r
 remotes::install_github("gamlss-dev/gamlss2")     #needed for all gamlss2 model objects, and for cohens_f2_local()
-remotes::install_github("andy1764/gamlss2charts@dev") #dev branch; needed only for scoring out-of-sample centiles
+remotes::install_github("megardn/gamlss2charts@8ce31665a4fe8ffcdd7fd4686ace96c626dbbf31") #needed only for scoring out-of-sample centiles
 ```
 
 Functions that need one of these check for it first and fail with an install hint. See `?gamlssTools-optional`.

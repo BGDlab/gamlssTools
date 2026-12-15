@@ -163,11 +163,12 @@ sim_data <- function(df, x_var, factor_var=NULL, gamlssModel=NULL, special_term=
 #' Because the adjustment is applied on the response scale, for non-identity mu links it removes a
 #' back-transformed mean difference (the standard approximation).
 #'
-#' By default (`fit_data = NULL`) mu is reconstructed WITHOUT the original fitting data whenever
-#' possible, even when `fit_data` is supplied. `fit_data` is required when the model contains a 
-#' non-reconstructable smoother (`cs()`, `ps()`, `ga()`, `s()`). You can also set `datafree = FALSE`, 
-#' to force prediction via [gamlss::predictAll()]. `fit_data` is also the reference distribution used 
-#' to compute the mean/mode each `rm_terms` value is held at.
+#' By default (`datafree = TRUE`) mu is reconstructed from the model's stored coefficients
+#' whenever possible, whether or not `fit_data` is supplied. `fit_data` is required when the
+#' model can't be rebuilt that way (e.g. a `cs()`, `ps()`, `ga()` or `s()` smoother). Set
+#' `datafree = FALSE` to force prediction via [gamlss::predictAll()] on `fit_data`. `fit_data`
+#' is also the reference distribution used to compute the mean/mode each `rm_terms` value is
+#' held at (`data` is used when it is not supplied).
 #'
 #' @param gamlssModel gamlss (or gamlss2) model object
 #' @param data dataframe to residualize (must contain the model's response and any `rm_terms`/`zero_terms` columns)

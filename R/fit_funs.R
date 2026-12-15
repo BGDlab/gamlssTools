@@ -198,10 +198,8 @@ safe_gamlss <- function(...) {
 #' @examples
 #' iris_model <- gamlss_try(formula = Sepal.Width ~ Sepal.Length + Petal.Width + Species, sigma.formula = ~ Sepal.Length, data=iris, family=NO)
 #' 
-#' #make sure you name any parameters you pass! unnamed formula param will fail:
-#' \dontrun{
+#' #the formula may also be passed unnamed, as for gamlss():
 #' iris_model <- gamlss_try(Sepal.Width ~ Sepal.Length + Petal.Width + Species, sigma.formula = ~ Sepal.Length, data=iris, family=NO)
-#' }
 #' @export
 gamlss_try <- function(...){
   

@@ -23,8 +23,21 @@ updates.
 
 * Data-free prediction is now the default for `gamlss` fits in `score_centiles()`,
   `centile_fan_values()`, `sigma_values()`, `remove_effects()`, `make_centile_fan()`,
-  `plot_sigma()` and `trajectory_diff()`; supplying `fit_data` (the original fitting 
-  data) forces the exact `gamlss::predictAll()` path instead.
+  `plot_sigma()` and `trajectory_diff()`. Supplying `fit_data` alone does not change
+  that: it is used only for models that can't be rebuilt from their coefficients. Set
+  `datafree = FALSE` (with `fit_data`) to force the exact `gamlss::predictAll()` path.
+
+* New exported `predict_params()` returns every distribution parameter of a gamlss
+  fit on new data, link (default) or response scale, rebuilt from the stored
+  coefficients. `drop.term` removes every term involving a variable (e.g. a batch):
+  random effects go to 0 and every design column of a parametric term involving it
+  is zeroed, whatever the factor's contrasts.
+
+* Data-free eligibility is now an allowlist of functions that work row by row
+  (arithmetic, `I()`, `log()`, `exp()`, `sqrt()`, comparisons, `factor()`, ...).
+  Previously it was a blocklist (`poly()`, `ns()`, `bs()`, `scale()`, `cut()`), so a
+  term such as `I(Age - mean(Age))` or a user function was rebuilt on the new rows
+  alone and gave wrong values without warning.
 
 * Models containing a smoother that cannot be reconstructed this way (`cs()`, `ps()`,
   `ga()`, `s()`) and/or a parametric term whose columns are computed from the data as a
@@ -83,14 +96,21 @@ updates.
 ## Out-of-Sample Prediction
 
 * `score_centiles()` gains `batch_term`, for scoring data containing levels of a
-  site/study/batch variable the model was never fit on. Offsets for unseen levels are
-  estimated and removed via `gamlss2charts::predict_score()`; rows with known levels
-  go through the standard path. HOWEVER, this is validated on and requires the 
-  `dev` branch of suggested package gamlss2charts
-  (`remotes::install_github("andy1764/gamlss2charts@dev")`), which is what
-  `Remotes:` now points to. Full implementation is pending the approval and
-  update of gamlss2charts.
-  
+  site/study/batch variable the model was never fit on. Rows with known levels go
+  through the standard path. For a gamlss fit, each unseen level is scored without
+  the fitting data, as the sex_mod_braincharts scoring pipeline does: the batch is
+  dropped from every parameter with `predict_params()`, and
+  `gamlss2charts::predict_score()`'s list method re-estimates one shift per
+  parameter whose formula contains the batch, from that level's reference rows.
+  Sanitized models and `pvc(x, by = <numeric>)` models therefore work. The batch may
+  enter only as `random(batch)` or a plain main effect, and links must match
+  gamlss2's for the family. Models that can't be rebuilt use
+  `predict_score.gamlss()` with `fit_data`. This needs gamlss2 and the
+  `megardn/gamlss2charts@8ce3166` build of gamlss2charts (see
+  `?gamlssTools-optional`). gamlss2 fits still go through
+  `predict_score.gamlss2()`, which currently needs `library(gamlss2)` attached
+  because gamlss2charts calls `gamlss2()` without importing it.
+
 ## Renamed functions
 
 All of the below keep a deprecated alias under the old name, which warns via
@@ -130,6 +150,24 @@ only `sim_data_list` was renamed there.
 ## Breaking changes
 Breaking changes were restricted to minor unpopular functions and features
 
+* `mode()` is now `stat_mode()`. The old name masked `base::mode()` for anyone who
+  attached gamlssTools (`mode(1.5)` returned `"1.5"`, not `"numeric"`), so there is
+  no alias: after upgrading, `mode(x)` calls `base::mode()` and returns the storage
+  mode. Replace calls with `stat_mode(x)`.
+
+* Centiles are clamped symmetrically by the new exported `clamp_centiles()` /
+  `centile_to_z()`: to \[2^-53, 1 - 2^-53\], so z is capped at 8.21 in absolute
+  value in both tails. The upper bound is unchanged; the lower one used to be 1e-25
+  (z = -10.4). Scores differ from earlier versions, and from the sex_mod_braincharts
+  pipeline until it adopts `clamp_centiles()`, only for z below -8.21.
+
+* `plot_centile_cis()` defaults to `ci_type = "pointwise"`, as documented; it used
+  to accept only `"simultaneous"`. `plot_sigma_cis()` no longer offers `"sliding"`,
+  which `gamlss_ci()` never supported.
+
+* `trunc_coverage()` no longer re-sorts the data or adds and removes `group_*`
+  columns, and stops with a clear error at `max_loops`.
+
 * `centile_fan_lifespan()` has been renamed to `centile_fan_brainchart()`. This is
   the only rename without a deprecated alias — existing calls will error.
 
@@ -140,6 +178,39 @@ Breaking changes were restricted to minor unpopular functions and features
   installs and works without them, but code that relied on gamlssTools attaching
   `gamlss2` as a side effect must now install it explicitly:
   `remotes::install_github("gamlss-dev/gamlss2")`. See `?gamlssTools-optional`.
+
+## Bug fixes
+
+* `bootstrap_gamlss(type = "LOSO")` left nothing out: each refit used every row.
+  Every LOSO-based CI computed with earlier versions should be recomputed.
+* `bootstrap_gamlss()` refits with the model's own `control` (e.g. `n.cyc`) rather
+  than gamlss's defaults, and drops a failed refit with a warning instead of
+  aborting the run.
+* `average_over = TRUE` averaged the x column too, and averaged grids with
+  different x without warning; it now refuses those. Note that averaging quantiles
+  across levels is not the quantile of the pooled distribution.
+* `safe_gamlss()` no longer fails a fit over warnings such as "standard errors
+  could not be computed".
+* Data-free prediction handles `factor(x)`-style terms on new data holding one or
+  a subset of the levels.
+* `audit_gamlss()` flags length-n vectors when n is below `max_len`, any data
+  frame, and data held inside a stored call (as `safe_gamlss()` stores `data`).
+  `sanitize_gamlss(keep_call = TRUE)` replaces such arguments with symbols, and
+  `random_level_map` refuses levels that also appear as fixed-effect levels.
+* `list_predictors()` returned nothing for gamlss2 fits with current gamlss2, which
+  turned off `score_centiles.gamlss2()`'s column and NA checks.
+* Crashes on documented defaults: `plot_sigma()` without `color_var`,
+  `centile_fan_resid()`, `ci_diffs()` on simultaneous CIs, `drop1_all()` with an
+  intercept-only sigma, `peak_ci(moment = "sigma")` (now a clear error), and
+  `sim_grid()` with a `factor_var` that is not a model predictor.
+* `age_at_peak()` took `cent_0.55` as the median when both were present; it and
+  `get_derivatives()` take `x_var`.
+* `drop1_all()` no longer writes to the global environment.
+* Plot titles name the model passed in, not `"gamlssModel"`; wrappers gain `title`.
+* Centiles outside (0, 1) are refused rather than returning infinite columns.
+* A transformed response (`log(y) ~ ...`) fails at once with a clear message.
+* Progress output is `message()`s, silenced by `suppressMessages()` or
+  `options(gamlssTools.verbose = FALSE)`.
 
 ## Plotting
 

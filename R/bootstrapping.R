@@ -412,8 +412,8 @@ gamlss_ci <- function(boot_list,
     #merge across each bootstrap sample, w/in factor_var as necessary
       .inform(paste("merging within", factor_var))
       pred_boot_list2 <- pred_boot_list %>%
-        purrr:::transpose() %>%
-        purrr:::map(bind_rows, .id="boot")
+        purrr::transpose() %>%
+        purrr::map(bind_rows, .id="boot")
       
       #check number of factor levels
       stopifnot(length(pred_boot_list2) == length(pred_boot_list[[1]]))
@@ -625,8 +625,8 @@ peak_ci <- function(boot_list,
     #merge across each bootstrap sample, w/in factor_var as necessary
       .inform(paste("merging within", factor_var))
       peak_list2 <- peak_list %>%
-        purrr:::transpose() %>%
-        purrr:::map(bind_rows)
+        purrr::transpose() %>%
+        purrr::map(bind_rows)
       
       #check number of factor levels
       stopifnot(length(peak_list2) == length(cent_boot_list[[1]]))

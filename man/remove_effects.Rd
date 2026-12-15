@@ -47,11 +47,12 @@ caution, as 0 is often outside the term's range in the training data and estimat
 Because the adjustment is applied on the response scale, for non-identity mu links it removes a
 back-transformed mean difference (the standard approximation).
 
-By default (\code{fit_data = NULL}) mu is reconstructed WITHOUT the original fitting data whenever
-possible, even when \code{fit_data} is supplied. \code{fit_data} is required when the model contains a
-non-reconstructable smoother (\code{cs()}, \code{ps()}, \code{ga()}, \code{s()}). You can also set \code{datafree = FALSE},
-to force prediction via \code{\link[gamlss:predict.gamlss]{gamlss::predictAll()}}. \code{fit_data} is also the reference distribution used
-to compute the mean/mode each \code{rm_terms} value is held at.
+By default (\code{datafree = TRUE}) mu is reconstructed from the model's stored coefficients
+whenever possible, whether or not \code{fit_data} is supplied. \code{fit_data} is required when the
+model can't be rebuilt that way (e.g. a \code{cs()}, \code{ps()}, \code{ga()} or \code{s()} smoother). Set
+\code{datafree = FALSE} to force prediction via \code{\link[gamlss:predict.gamlss]{gamlss::predictAll()}} on \code{fit_data}. \code{fit_data}
+is also the reference distribution used to compute the mean/mode each \code{rm_terms} value is
+held at (\code{data} is used when it is not supplied).
 
 \code{resid_data()} is a deprecated alias for \code{remove_effects()}. Its \code{df} and \code{og_data}
 arguments map onto \code{data} and \code{fit_data}; \code{rm_terms} and \code{zero_terms} are passed through unchanged.

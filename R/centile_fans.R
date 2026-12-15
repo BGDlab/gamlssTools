@@ -850,8 +850,8 @@ make_centile_fan <- function(gamlssModel, df, x_var,
             name = color_name,
             labels = color_labels
           ) + 
-          ggnewscale:::new_scale_fill() +
-          ggnewscale:::new_scale_color()
+          ggnewscale::new_scale_fill() +
+          ggnewscale::new_scale_color()
       }
 
     } else if (show_points==FALSE) {

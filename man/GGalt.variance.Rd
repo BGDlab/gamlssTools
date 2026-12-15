@@ -9,9 +9,9 @@ GGalt.variance(mu, sigma, nu)
 \arguments{
 \item{mu}{vector of mu parameter predicted values}
 
-\item{sigma}{vector of mu parameter predicted values}
+\item{sigma}{vector of sigma parameter predicted values}
 
-\item{nu}{vector of mu parameter predicted values}
+\item{nu}{vector of nu parameter predicted values}
 }
 \value{
 numeric vector of variance values

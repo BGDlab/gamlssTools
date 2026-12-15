@@ -17,7 +17,12 @@ knitr::opts_chunk$set(
   fig.height = 7
 )
 
-has_charts <- requireNamespace("gamlss2charts", quietly = TRUE)
+# the batch_term chunks need gamlss2 and gamlss2charts' predict_score() list method
+has_charts <- requireNamespace("gamlss2", quietly = TRUE) &&
+  requireNamespace("gamlss2charts", quietly = TRUE) &&
+  all(c("which.params", "scale") %in% names(formals(
+    utils::getS3method("predict_score", "list", envir = asNamespace("gamlss2charts"),
+                       optional = TRUE))))
 ```
 
 ```{r setup}
@@ -201,12 +206,12 @@ table(test_control$Study)
 ```
 
 Out-of-sample scoring is handled by the optional dependency, gamlss2charts, which you can install
-with `remotes::install_github("andy1764/gamlss2charts@dev")`. Everything above works without it;
+with `remotes::install_github("megardn/gamlss2charts@8ce31665a4fe8ffcdd7fd4686ace96c626dbbf31")`. Everything above works without it;
 only the `batch_term` and `ref_data` chunks below need it.
 
 ```{r, echo = FALSE, results = "asis", eval = !has_charts}
-cat("> **gamlss2charts is not installed**, so the remaining chunks are shown but not run.\n",
-    "> Install it with `remotes::install_github(\"andy1764/gamlss2charts@dev\")` and rebuild\n",
+cat("> **gamlss2charts (with its predict_score() list method) is not installed**, so the remaining chunks are shown but not run.\n",
+    "> Install it with `remotes::install_github(\"megardn/gamlss2charts@8ce31665a4fe8ffcdd7fd4686ace96c626dbbf31\")` and rebuild\n",
     "> this vignette to see their output.\n", sep = "")
 ```
 
