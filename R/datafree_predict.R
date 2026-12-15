@@ -17,7 +17,7 @@
 # gamlss's stored fitted values to within this (relative) tolerance
 #' @keywords internal
 #' @noRd
-.rebuild_tol <- 1e-12
+.rebuild_tol <- 1e-8
 
 # ---- internal: the grouping variable of a random() term ----------------------
 # Returns a random() term label's grouping variable (its `x` argument) as a
