@@ -31,7 +31,9 @@ spline whose table holds the observed covariate values; any such table is
 flagged whatever its length.
 }
 \details{
-The audit only sees vectors longer than \code{max_len} (Default 50). Short but still
+The audit flags vectors longer than \code{max_len} (Default 50), any vector of
+length \code{n} however small \code{n} is, and any data frame, including ones held by
+value inside a stored call (as \code{\link[=safe_gamlss]{safe_gamlss()}} stores \code{data}). Short but still
 disclosive components -- factor levels, \code{random()} level names, the fitting \code{N}
 -- are listed in the "What still gets shared" section of
 \code{\link[=sanitize_gamlss]{sanitize_gamlss()}} and must be checked manually.

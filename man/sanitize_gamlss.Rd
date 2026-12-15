@@ -19,7 +19,9 @@ new label, for pseudonymising \code{random()} grouping levels. Must cover every
 level of every \code{random()} term.}
 
 \item{keep_call}{logical, whether to keep \code{gamlssModel$call}. Defaults to
-\code{FALSE}: the call can name your data object or embed a subsetting expression.}
+\code{FALSE}: the call can name your data object or embed a subsetting expression.
+When \code{TRUE}, any argument held by value (as \code{\link[=safe_gamlss]{safe_gamlss()}} stores \code{data}, or
+\code{weights}) is replaced with a symbol of the argument's name.}
 
 \item{fit_data}{optional; the data the model was fitted on. Only needed for a
 \code{pvc(x, by = z)} smooth with a numeric \code{z} that does not also enter the model as

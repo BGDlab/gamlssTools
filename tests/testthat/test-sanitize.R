@@ -396,3 +396,43 @@ test_that("downstream gamlssTools functions work on a sanitized pvc() model", {
   expect_true(any(grepl("^pvc\\(Age, by = Sex\\)", warns)))
   expect_true(any(grepl("^pvc\\(Age\\)", warns)))
 })
+
+# ---- review regressions: audit blind spots, kept calls, level map ----------
+
+test_that("audit_gamlss() flags length-n vectors when n <= max_len", {
+  set.seed(4)
+  d <- data.frame(x = runif(40), y = rnorm(40))
+  m <- gamlss::gamlss(y ~ x, data = d, trace = FALSE)
+  hits <- audit_gamlss(m, quiet = TRUE)
+  expect_true(any(grepl("^obj\\$y\\b", hits)))
+  expect_true(any(grepl("LENGTH n", hits)))
+})
+
+test_that("audit_gamlss() finds a data frame held by value in the call", {
+  set.seed(4)
+  d <- data.frame(x = runif(80), y = rnorm(80))
+  m <- suppressMessages(safe_gamlss(y ~ x, data = d, trace = FALSE))
+  expect_true(is.data.frame(m$call$data))
+  clean <- sanitize_gamlss(m)
+  clean$call <- m$call          # what keep_call = TRUE used to keep
+  expect_true(any(grepl("call\\$data .*data.frame\\[80 x 2\\]", audit_gamlss(clean, quiet = TRUE))))
+})
+
+test_that("sanitize_gamlss(keep_call = TRUE) replaces data held by value", {
+  set.seed(4)
+  d <- data.frame(x = runif(80), y = rnorm(80))
+  m <- suppressMessages(safe_gamlss(y ~ x, data = d, family = gamlss.dist::NO(), trace = FALSE))
+  expect_message(clean <- sanitize_gamlss(m, keep_call = TRUE), "`data` argument held data")
+  expect_identical(clean$call$data, as.name("data"))
+  expect_length(audit_gamlss(clean, quiet = TRUE), 0)
+  expect_identical(clean$call$family, quote(NO()))
+})
+
+test_that("random_level_map refuses levels that are also fixed-effect levels", {
+  f <- datafree_fixture(); d <- f$d
+  m <- gamlss::gamlss(Pheno ~ pb(Age) + random(Study), sigma.formula = ~ Study,
+                      data = d, family = "NO", trace = FALSE)
+  skip_if_not(isTRUE(m$converged))
+  map <- c(A = "site_1", B = "site_2", C = "site_3")
+  expect_error(sanitize_gamlss(m, random_level_map = map), "sigma: Study")
+})

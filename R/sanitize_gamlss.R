@@ -93,6 +93,8 @@
 #' level of every `random()` term.
 #' @param keep_call logical, whether to keep `gamlssModel$call`. Defaults to
 #' `FALSE`: the call can name your data object or embed a subsetting expression.
+#' When `TRUE`, any argument held by value (as [safe_gamlss()] stores `data`, or
+#' `weights`) is replaced with a symbol of the argument's name.
 #' @param fit_data optional; the data the model was fitted on. Only needed for a
 #' `pvc(x, by = z)` smooth with a numeric `z` that does not also enter the model as
 #' a linear term, to record the training mean of `z` (see details). Nothing else is
@@ -173,6 +175,7 @@ sanitize_gamlss <- function(gamlssModel,
   if (keep_call) keep <- c(keep, "call")
 
   out <- gamlssModel[intersect(names(gamlssModel), keep)]
+  if (keep_call && !is.null(out$call)) out$call <- .scrub_call(out$call)
 
   for (p in params) {
 
@@ -229,12 +232,61 @@ sanitize_gamlss <- function(gamlssModel,
     }
   }
 
+  ## a pseudonymised level must not survive elsewhere: as a fixed factor's
+  ## level (xlevels -> coefficient names) or in contrast matrix dimnames
+  if (!is.null(random_level_map)) {
+    lv <- names(random_level_map)
+    where <- character()
+    for (p in params) {
+      for (v in names(out[[paste0(p, ".xlevels")]]))
+        if (any(out[[paste0(p, ".xlevels")]][[v]] %in% lv)) where <- c(where, paste0(p, ": ", v))
+      for (v in names(out[[paste0(p, ".contrasts")]])) {
+        ct <- out[[paste0(p, ".contrasts")]][[v]]
+        if (is.matrix(ct) && any(unlist(dimnames(ct)) %in% lv))
+          where <- c(where, paste0(p, ": contrasts of ", v))
+      }
+    }
+    if (length(where))
+      stop("random_level_map renames the random() levels only, but mapped levels ",
+           "also appear as fixed-effect levels (and so in coefficient names) in: ",
+           paste(unique(where), collapse = "; "), ". Refit with that factor as ",
+           "random() only, or recode its levels in the data before fitting.",
+           call. = FALSE)
+  }
+
   class(out) <- class(gamlssModel)
   attr(out, "sanitized") <- list(pseudonymised = !is.null(random_level_map),
                                  date    = Sys.Date())
   out
 }
 
+
+# ---- internal: drop data held by value in a kept call ------------------------
+# safe_gamlss() (and do.call()) put argument VALUES into the call, so `data =`
+# can be the whole training data frame. Keep symbols, calls (formulas, NO(),
+# gamlss.control(...)) and scalars; rebuild a family object or a list of
+# scalars as a call; replace anything else with the argument's name.
+#' @keywords internal
+#' @noRd
+.scrub_call <- function(cl) {
+  nms <- names(cl)
+  for (i in seq_along(cl)[-1]) {
+    a  <- cl[[i]]
+    nm <- if (!is.null(nms) && nzchar(nms[i])) nms[i] else paste0("arg", i - 1)
+    if (is.name(a) || is.language(a) || (is.atomic(a) && length(a) <= 1)) next
+    if (inherits(a, "gamlss.family")) {
+      cl[[i]] <- as.call(list(as.name(a$family[1])))
+    } else if (is.list(a) && !is.data.frame(a) &&
+               all(vapply(a, function(e) is.atomic(e) && length(e) <= 1, logical(1)))) {
+      cl[[i]] <- as.call(c(list(as.name("list")), a))
+    } else {
+      message("sanitize_gamlss(keep_call = TRUE): the call's `", nm, "` argument ",
+              "held data by value; replaced with the symbol `", nm, "`")
+      cl[[i]] <- as.name(nm)
+    }
+  }
+  cl
+}
 
 #' Audit a sanitized gamlss model for surviving per-observation data
 #'
@@ -244,8 +296,10 @@ sanitize_gamlss <- function(gamlssModel,
 #' spline whose table holds the observed covariate values; any such table is
 #' flagged whatever its length.
 #'
-#' The audit only sees vectors longer than `max_len` (Default 50). Short but still 
-#' disclosive components -- factor levels, `random()` level names, the fitting `N` 
+#' The audit flags vectors longer than `max_len` (Default 50), any vector of
+#' length `n` however small `n` is, and any data frame, including ones held by
+#' value inside a stored call (as [safe_gamlss()] stores `data`). Short but still
+#' disclosive components -- factor levels, `random()` level names, the fitting `N`
 #' -- are listed in the "What still gets shared" section of
 #' [sanitize_gamlss()] and must be checked manually.
 #'
@@ -326,7 +380,28 @@ audit_gamlss <- function(x, max_len = 50, max_depth = 15,
       return(invisible(NULL))
     }
 
-    if (is.atomic(v) && !is.null(v) && length(v) > max_len)
+    #a call can hold values, e.g. safe_gamlss() puts the data frame itself in
+    #$call$data: walk its pieces
+    if (is.language(v) && !is.name(v)) {
+      parts <- as.list(v)
+      for (i in seq_along(parts)[-1]) {
+        key <- if (!is.null(names(parts)) && nzchar(names(parts)[i])) paste0("$", names(parts)[i])
+               else paste0("[[", i, "]]")
+        if (is.name(parts[[i]])) next   #symbols (incl. an empty x[, 1] arg) hold nothing
+        walk(parts[[i]], paste0(path, key), depth + 1)
+      }
+      return(invisible(NULL))
+    }
+
+    if (is.data.frame(v)) {
+      hits <<- c(hits, sprintf("%-55s data.frame[%d x %d] -- a data set%s", path,
+                               nrow(v), ncol(v), if (nrow(v) == n) "   <-- n ROWS" else ""))
+      return(invisible(NULL))
+    }
+
+    #anything of length n is flagged however short n is
+    if (is.atomic(v) && !is.null(v) &&
+        (length(v) > max_len || (length(n) == 1 && n > 1 && length(v) == n)))
       hits <<- c(hits, sprintf("%-55s %s[%d]%s", path, typeof(v), length(v),
                                flag_n(v)))
 
@@ -352,7 +427,8 @@ audit_gamlss <- function(x, max_len = 50, max_depth = 15,
   if (!quiet) {
     cat("size: ", format(utils::object.size(x), units = "auto"), "\n", sep = "")
     if (!length(hits)) {
-      cat("no atomic vectors longer than ", max_len, " found.\n", sep = "")
+      cat("no data frames, length-n vectors or atomic vectors longer than ", max_len,
+          " found.\n", sep = "")
     }
   }
 
