@@ -123,29 +123,42 @@ test_that("fit_data that isn't the fitting data is an error; reordered rows are 
   expect_equal(p, right, tolerance = 1e-12)
 })
 
-test_that("GAIC pvc(x, by = z) matches predictAll() on mu when z = training mean exactly", {
-  # with z at its training mean the combined mean predictAll() re-centres on is
-  # unchanged, and with x inside the training range so is the basis, so the two
-  # paths must agree (the pvc() term is 0 in both)
+test_that("GAIC pvc(x, by = z) matches predictAll() on mu when newdata's z mean = training mean", {
+  # predictAll() re-centres z on the mean of data + newdata. With newdata's z
+  # averaging exactly the training mean that combined mean is unchanged, and with
+  # x inside the training range (and n well above 99) so is the basis, so the two
+  # paths agree up to predictAll()'s refit drift: it re-fits the smoother and
+  # re-tunes lambda on the final working response, which reproduces fitted(m)
+  # only to gamlss's convergence tolerance (~1e-5 here), while the rebuild
+  # reproduces it to ~1e-14 (see expect_matches_fit()).
   d <- sim_pvc()
   m <- suppressWarnings(gamlss::gamlss(y ~ z + pvc(x, by = z, method = "GAIC"),
                                        data = d, family = GA, trace = FALSE))
   expect_true(.datafree_eligible_gamlss(m))
   zbar <- mean(d$z)
+  # z varies around zbar, offsets summing to 0 so the mean is exactly zbar
   nd <- data.frame(x = seq(min(d$x) + 0.05, max(d$x) - 0.05, length.out = 40),
-                   z = zbar)
+                   z = zbar + rep(c(-3, -1, 1, 3), 10))
+  expect_equal(mean(nd$z), zbar)
+
+  # the pvc() term is far from 0 on these rows, so this tests the smooth itself
+  cf  <- coef(m, "mu")
+  lin <- cf[["(Intercept)"]] + cf[["z"]] * nd$z
+  expect_gt(max(abs(.lp_nodata_gamlss(m, "mu", nd) - lin)), 0.1)
 
   free <- .predict_params_gamlss(m, nd)$mu
   gold <- gamlss::predictAll(m, newdata = nd, data = d, type = "response")$mu
-  expect_equal(free, gold, tolerance = 1e-10)
+  expect_equal(free, gold, tolerance = 1e-3)
 
-  # at z = zbar, only parametric part of term remains (because smooth is centered)
-  cf <- coef(m, "mu")
-  expect_equal(.lp_nodata_gamlss(m, "mu", nd),
-               rep(cf[["(Intercept)"]] + cf[["z"]] * zbar, nrow(nd)),
+  # control: shift newdata's z mean by 0.5 and predictAll() mis-centres, by far
+  # more than the tolerance above
+  nd2  <- transform(nd, z = z + 0.5)
+  gold2 <- gamlss::predictAll(m, newdata = nd2, data = d, type = "response")$mu
+  expect_gt(max(abs(.predict_params_gamlss(m, nd2)$mu - gold2) / gold2), 1e-2)
+
+  # at z = zbar only the parametric part remains (the smooth is centred there)
+  nd0 <- transform(nd, z = zbar)
+  expect_equal(.lp_nodata_gamlss(m, "mu", nd0),
+               rep(cf[["(Intercept)"]] + cf[["z"]] * zbar, nrow(nd0)),
                tolerance = 1e-12)
-  # but its still nonlinear when z =/= zbar (test it's not linear at z = zbar + 3)
-  off <- .lp_nodata_gamlss(m, "mu", transform(nd, z = zbar + 3)) -
-         (cf[["(Intercept)"]] + cf[["z"]] * (zbar + 3))
-  expect_gt(max(abs(off)), 1e-3)
 })
