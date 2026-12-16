@@ -54,6 +54,42 @@ test_that("pvc(by = factor) is rebuilt exactly, including method = 'ML' (no stor
   }
 })
 
+test_that("pvc(by = numeric) is rebuilt exactly for every lambda method", {
+  # each method stores its own coef: the rebuild must reproduce the fit's
+  # predictor for all of them, with z as a linear term (mean read from the
+  # model) and without (mean from the data), in mu and in sigma.
+  # sim_pvc_skewed(): with sim_pvc()'s symmetric z, GAIC's lambda sits at its
+  # 1e7 cap (a near-linear curve), so the smooth would barely be tested
+  d <- sim_pvc_skewed()
+  # each smoother's lambda is well inside gamlss's [1e-7, 1e7] limits, i.e. a
+  # genuinely curved smooth was selected
+  expect_lambda_interior <- function(m, ps, meth) {
+    for (p in ps) {
+      lam <- m[[paste0(p, ".coefSmo")]][[1]]$lambda
+      expect_true(lam > 1 && lam < 1e5,
+                  info = sprintf("%s %s lambda = %g; re-pick sim_pvc_skewed()'s seed",
+                                 meth, p, lam))
+    }
+  }
+  for (meth in c("ML", "GAIC", "GCV")) {
+    pv <- sprintf("pvc(x, by = z, method = '%s')", meth)
+    m <- fit_pvc(as.formula(paste("y ~ z +", pv)),
+                 as.formula(paste("~ z +", pv)), d)
+    expect_true(m$converged, info = meth)
+    expect_equal(c(m$mu.coefSmo[[1]]$method, m$sigma.coefSmo[[1]]$method),
+                 c(meth, meth))
+    expect_lambda_interior(m, c("mu", "sigma"), meth)
+    expect_true(.datafree_eligible_gamlss(m), info = meth)
+    expect_matches_fit(m, d = d)
+
+    m <- fit_pvc(as.formula(paste("y ~", pv)), d = d)
+    expect_true(m$converged, info = meth)
+    expect_lambda_interior(m, "mu", meth)
+    expect_false(.datafree_eligible_gamlss(m), info = meth)
+    expect_matches_fit(m, data = d, d = d)
+  }
+})
+
 test_that("pvc() without by, and with non-default control, is rebuilt exactly", {
   d <- sim_pvc()
   m <- fit_pvc(y ~ pvc(x, control = pvc.control(degree = 2, inter = 15)),

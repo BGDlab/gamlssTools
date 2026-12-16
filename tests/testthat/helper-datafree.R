@@ -68,6 +68,22 @@ sim_pvc <- function(n = 400, seed = 1) {
   d
 }
 
+# Like sim_pvc() but with a right-skewed z and a z-scaled curve in sigma too, so
+# pvc(x, by = z) selects an interior lambda under every method. For a numeric
+# by, gamlss's GAIC criterion compares the raw partial residual (not y / by) with
+# the slope curve; with a symmetric z that favours a flat curve and lambda hits
+# its 1e7 cap, and even with a skewed z it often hits 1e-7 or 1e7. The seed is
+# chosen so ML, GAIC and GCV all land between 1 and 1e5, in mu and sigma, with
+# and without a linear z term.
+sim_pvc_skewed <- function(n = 400, seed = 32) {
+  set.seed(seed)
+  d  <- data.frame(x = runif(n, 0, 10), z = rgamma(n, 2, 0.5))
+  zc <- d$z - mean(d$z)
+  d$y <- gamlss.dist::rGA(n, mu = exp(0.5 + 0.05 * d$z + 0.3 * sin(d$x) * zc),
+                          sigma = exp(-1 + 0.2 * cos(d$x) * zc))
+  d
+}
+
 fit_pvc <- function(formula, sigma.formula = ~1, d) {
   # n.cyc above gamlss's default 20: y ~ pvc(x, by = z), ~ pvc(x) needs 42 cycles,
   # and an unconverged fit can't be rebuilt or sanitized. Fits that converge
